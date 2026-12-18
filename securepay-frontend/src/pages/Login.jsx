@@ -2,69 +2,106 @@ import "./Login.css";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { login } from "../services/authApi";
+
 function Login() {
   const navigate = useNavigate();
   const [loginData, setLoginData] = useState({
-  email: "",
-  password: "",
-});
-
-const handleChange = (e) => {
-  setLoginData({
-    ...loginData,
-    [e.target.name]: e.target.value,
+    email: "",
+    password: "",
   });
-};
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [loading, setLoading] = useState(false);
 
-const handleSubmit = async (e) => {
-  e.preventDefault();
+  const handleChange = (e) => {
+    setLoginData({
+      ...loginData,
+      [e.target.name]: e.target.value,
+    });
+    if (error) setError("");
+  };
 
-  try {
-    const response = await login(loginData);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setInfo("");
 
-    localStorage.setItem("token", response.data.token);
+    if (!loginData.email.trim() || !loginData.password) {
+      setError("Please enter both email and password.");
+      return;
+    }
 
-    alert("Login Successful");
+    try {
+      setLoading(true);
+      const response = await login({
+        email: loginData.email.trim(),
+        password: loginData.password,
+      });
 
-    navigate("/dashboard");
-  } catch (error) {
-    alert("Login Failed");
-  }
-};
+      const token = response.data?.token;
+      if (!token) {
+        setError("Login failed: no token received from server.");
+        return;
+      }
+
+      localStorage.setItem("token", token);
+      if (response.data?.name) {
+        localStorage.setItem("username", response.data.name);
+      }
+      if (response.data?.email) {
+        localStorage.setItem("userEmail", response.data.email);
+      }
+
+      navigate("/dashboard");
+    } catch (err) {
+      const message =
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        (typeof err.response?.data === "string" && err.response.data) ||
+        "Invalid email or password.";
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="login-container">
       <div className="login-card">
-
         <div className="logo-section">
           <div className="shield">🛡️</div>
 
-          <h1>SecurPay</h1>
+          <h1>SecurePay</h1>
 
           <p>Secure Payment Verification Platform</p>
         </div>
 
         <form onSubmit={handleSubmit}>
+          {error && <div className="auth-feedback error">{error}</div>}
+          {info && <div className="auth-feedback success">{info}</div>}
 
           <div className="input-group">
             <label>Email Address</label>
             <input
-  type="email"
-  name="email"
-  value={loginData.email}
-  onChange={handleChange}
-  placeholder="Enter your email"
-/>
+              type="email"
+              name="email"
+              value={loginData.email}
+              onChange={handleChange}
+              placeholder="Enter your email"
+              disabled={loading}
+            />
           </div>
 
           <div className="input-group">
             <label>Password</label>
             <input
-  type="password"
-  name="password"
-  value={loginData.password}
-  onChange={handleChange}
-  placeholder="Enter your password"
-/>
+              type="password"
+              name="password"
+              value={loginData.password}
+              onChange={handleChange}
+              placeholder="Enter your password"
+              disabled={loading}
+            />
           </div>
 
           <div className="options">
@@ -73,27 +110,34 @@ const handleSubmit = async (e) => {
               Remember Me
             </label>
 
-            <a href="#">Forgot Password?</a>
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setError("");
+                setInfo("You can update your password anytime from Settings after signing in.");
+              }}
+            >
+              Forgot Password?
+            </a>
           </div>
 
-          <button type="submit">
-            Login Securely
+          <button type="submit" disabled={loading}>
+            {loading ? "Logging in..." : "Login Securely"}
           </button>
-
         </form>
 
         <div className="register">
           Don't have an account?{" "}
-          {/* <a href="#">Register</a> */}
           <a
-  href="#"
-  onClick={(e) => {
-    e.preventDefault();
-    navigate("/register");
-  }}
->
-  Register
-</a>
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/register");
+            }}
+          >
+            Register
+          </a>
         </div>
 
         <div className="security">
@@ -101,60 +145,9 @@ const handleSubmit = async (e) => {
           <br />
           End-to-End Transaction Protection
         </div>
-
       </div>
     </div>
   );
 }
+
 export default Login;
-// import { useState } from "react";
-// import { login } from "../services/authApi";
-
-// function Login(){
-
-//     const [email,setEmail]=useState("");
-//     const [password,setPassword]=useState("");
-
-//     const handleLogin = async()=>{
-
-//         try{
-
-//             const response = await login({
-//                 email,
-//                 password
-//             });
-
-//             localStorage.setItem(
-//                 "token",
-//                 response.data.token
-//             );
-
-//             alert("Login Success");
-
-//         }catch(error){
-
-//             alert("Login Failed");
-//         }
-//     };
-
-//     return(
-//         <>
-//             <input
-//                 placeholder="Email"
-//                 onChange={(e)=>setEmail(e.target.value)}
-//             />
-
-//             <input
-//                 type="password"
-//                 placeholder="Password"
-//                 onChange={(e)=>setPassword(e.target.value)}
-//             />
-
-//             <button onClick={handleLogin}>
-//                 Login
-//             </button>
-//         </>
-//     );
-// }
-
-// export default Login;

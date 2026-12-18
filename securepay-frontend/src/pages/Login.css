@@ -266,3 +266,23 @@ button:hover{
     line-height:1.8;
 
 }
+
+.auth-feedback{
+    margin-bottom:18px;
+    padding:12px 14px;
+    border-radius:10px;
+    font-size:14px;
+    font-weight:500;
+}
+
+.auth-feedback.error{
+    background:#FEF2F2;
+    color:#B91C1C;
+    border:1px solid #FECACA;
+}
+
+.auth-feedback.success{
+    background:#F0FDF4;
+    color:#15803D;
+    border:1px solid #BBF7D0;
+}

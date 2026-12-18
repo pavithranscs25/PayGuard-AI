@@ -513,11 +513,15 @@ function TransactionDetails() {
             <div>
 
               <strong>
-                Payment Successful
+                {String(transaction.status || "").toUpperCase() === "SUCCESS"
+                  ? "Payment Successful"
+                  : `Payment ${transaction.status || "Status"}`}
               </strong>
 
               <span>
-                Transaction completed
+                {String(transaction.status || "").toUpperCase() === "SUCCESS"
+                  ? "Transaction completed"
+                  : "Transaction status"}
               </span>
 
             </div>

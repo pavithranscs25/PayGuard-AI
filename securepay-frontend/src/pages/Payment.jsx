@@ -104,11 +104,11 @@ function Payment() {
           Authorization: `Bearer ${token}`,
         },
 
-        // IMPORTANT:
-        // Only send fields expected by your backend.
         body: JSON.stringify({
           receiver: formData.receiver.trim(),
           amount: Number(formData.amount),
+          remarks: formData.remarks.trim(),
+          paymentMethod: formData.paymentMethod,
         }),
       });
 

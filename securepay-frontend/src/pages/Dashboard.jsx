@@ -39,6 +39,7 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [userName, setUserName] = useState("User");
 
   // =========================================
@@ -161,6 +162,21 @@ function Dashboard() {
 
     if (storedName) {
       setUserName(storedName);
+    } else {
+      const token = getToken();
+      if (token) {
+        fetch(`${API_URL}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((profile) => {
+            if (profile?.name) {
+              localStorage.setItem("username", profile.name);
+              setUserName(profile.name);
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, []);
 
@@ -309,6 +325,11 @@ function Dashboard() {
   const filteredTransactions =
     normalizedTransactions.filter(
       (transaction) => {
+        const txStatus = String(transaction.status || "").toUpperCase();
+        if (statusFilter !== "ALL" && txStatus !== statusFilter) {
+          return false;
+        }
+
         const search =
           searchTerm
             .toLowerCase()
@@ -341,6 +362,12 @@ function Dashboard() {
         );
       }
     );
+
+  const cycleStatusFilter = () => {
+    const order = ["ALL", "SUCCESS", "PENDING", "FAILED"];
+    const nextIndex = (order.indexOf(statusFilter) + 1) % order.length;
+    setStatusFilter(order[nextIndex]);
+  };
 
   // =========================================
   // STATISTICS
@@ -634,12 +661,21 @@ function Dashboard() {
 
           <div className="header-right">
 
-            <button className="notification-button">
+            <button
+              className="notification-button"
+              onClick={() => navigate("/history")}
+              title="View recent transactions"
+            >
               <Bell size={19} />
               <span className="notification-dot"></span>
             </button>
 
-            <div className="header-user">
+            <div
+              className="header-user"
+              onClick={() => navigate("/profile")}
+              style={{ cursor: "pointer" }}
+              title="Open profile"
+            >
 
               <div className="user-avatar">
                 {userName
@@ -1011,11 +1047,15 @@ function Dashboard() {
 
                 </div>
 
-                <button className="filter-button">
+                <button
+                  type="button"
+                  className="filter-button"
+                  onClick={cycleStatusFilter}
+                >
 
                   <Filter size={16} />
 
-                  Filter
+                  {statusFilter === "ALL" ? "Filter: All" : `Filter: ${statusFilter}`}
 
                   <ChevronDown size={14} />
 

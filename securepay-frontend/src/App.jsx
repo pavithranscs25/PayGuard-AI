@@ -1,11 +1,13 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import Payment from "./pages/Payment";
 import History from "./pages/History";
 import IntegrityEngine from "./pages/IntegrityEngine";
-import TransactionDetails from "./pages/TransactionDetails";  
+import TransactionDetails from "./pages/TransactionDetails";
+import Profile from "./pages/Profile";
+import Settings from "./pages/Settings";
 
 function App() {
   return (
@@ -19,8 +21,12 @@ function App() {
         <Route path="/history" element={<History />} />
         <Route path="/transaction/:transactionId" element={<TransactionDetails />} />
         <Route path="/integrity" element={<IntegrityEngine />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
 }
+
 export default App;
