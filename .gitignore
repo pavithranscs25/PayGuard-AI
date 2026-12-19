@@ -30,6 +30,22 @@ replay_pid*
 # Maven
 target/
 
+# Node / Frontend
+node_modules/
+dist/
+
+# Python / ML Service
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+
 # VS Code
 .vscode/
 
