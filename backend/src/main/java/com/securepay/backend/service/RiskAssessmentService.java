@@ -21,15 +21,18 @@ public class RiskAssessmentService {
     private final PayGuardMlClient mlClient;
     private final RiskAggregator riskAggregator;
     private final TransactionDecisionService decisionService;
+    private final AIExplanationService aiExplanationService;
 
     public RiskAssessmentService(FraudDetectionService fraudDetectionService,
                                  PayGuardMlClient mlClient,
                                  RiskAggregator riskAggregator,
-                                 TransactionDecisionService decisionService) {
+                                 TransactionDecisionService decisionService,
+                                 AIExplanationService aiExplanationService) {
         this.fraudDetectionService = fraudDetectionService;
         this.mlClient = mlClient;
         this.riskAggregator = riskAggregator;
         this.decisionService = decisionService;
+        this.aiExplanationService = aiExplanationService;
     }
 
     public RuleEngineReport assessRulesOnly(String userEmail,
@@ -60,11 +63,16 @@ public class RiskAssessmentService {
         AggregatedRiskResult aggregatedRisk = riskAggregator.aggregate(ruleReport, mlPrediction);
         DecisionOutcome decisionOutcome = decisionService.decide(aggregatedRisk, ruleReport);
 
-        return RiskAssessmentResult.builder()
+        RiskAssessmentResult interim = RiskAssessmentResult.builder()
                 .ruleReport(ruleReport)
                 .mlPrediction(mlPrediction)
                 .aggregatedRisk(aggregatedRisk)
                 .decisionOutcome(decisionOutcome)
                 .build();
+
+        AIExplanationService.ExplanationOutput explanation = aiExplanationService.generateExplanation(interim);
+        interim.setAiExplanation(explanation.getExplanation());
+        interim.setExplanationFromAi(explanation.isGeneratedByAi());
+        return interim;
     }
 }
