@@ -40,6 +40,8 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+payguard-ml/models/*.pkl
+payguard-ml/models/model_metadata.json
 
 # Environment Secrets
 .env

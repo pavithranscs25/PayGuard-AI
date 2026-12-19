@@ -1,0 +1,2 @@
+# Placeholder directory for trained model artifacts (.pkl and model_metadata.json).
+# Run training/train.py to populate real trained artifacts.
