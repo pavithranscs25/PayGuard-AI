@@ -12,5 +12,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     Optional<Transaction> findByTransactionId(String transactionId);
 
+    Optional<Transaction> findByUserEmailAndIdempotencyKey(String userEmail, String idempotencyKey);
+
     boolean existsByTransactionId(String transactionId);
 }

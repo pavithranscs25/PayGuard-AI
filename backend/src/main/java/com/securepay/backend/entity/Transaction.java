@@ -14,7 +14,14 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "transactions")
+@Table(
+        name = "transactions",
+        indexes = {
+                @Index(name = "idx_transactions_user_ts", columnList = "user_email,timestamp"),
+                @Index(name = "idx_transactions_status", columnList = "status"),
+                @Index(name = "idx_transactions_idempotency", columnList = "idempotency_key")
+        }
+)
 public class Transaction {
 
     @Id
@@ -51,6 +58,9 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDateTime timestamp;
 
-    @Column(name = "integrity_hash", nullable = false, length = 64)
+    @Column(name = "integrity_hash", nullable = true, length = 64)
     private String integrityHash;
+
+    @Column(name = "idempotency_key", unique = true, length = 64)
+    private String idempotencyKey;
 }

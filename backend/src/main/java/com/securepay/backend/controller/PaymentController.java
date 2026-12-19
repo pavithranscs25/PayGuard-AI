@@ -1,6 +1,7 @@
 package com.securepay.backend.controller;
 
 import com.securepay.backend.dto.PaymentRequest;
+import com.securepay.backend.dto.PaymentVerificationRequest;
 import com.securepay.backend.dto.TransactionResponse;
 import com.securepay.backend.service.PaymentService;
 import jakarta.validation.Valid;
@@ -21,12 +22,29 @@ public class PaymentController {
         this.paymentService = paymentService;
     }
 
-    @PostMapping
+    @PostMapping({"", "/send"})
     public ResponseEntity<TransactionResponse> createPayment(
             Authentication authentication,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody PaymentRequest request) {
-        TransactionResponse response = paymentService.createPayment(authentication.getName(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        TransactionResponse response = paymentService.createPayment(
+                authentication.getName(), request, idempotencyKey);
+        HttpStatus status = Boolean.TRUE.equals(response.getIdempotentReplay())
+                ? HttpStatus.OK
+                : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @PostMapping("/{transactionId}/confirm")
+    public TransactionResponse confirmPendingPayment(
+            @PathVariable String transactionId,
+            Authentication authentication,
+            @RequestBody(required = false) PaymentVerificationRequest request) {
+        return paymentService.confirmPendingPayment(
+                transactionId,
+                authentication.getName(),
+                request != null ? request : new PaymentVerificationRequest()
+        );
     }
 
     @GetMapping("/history")

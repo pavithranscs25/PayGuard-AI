@@ -4,22 +4,70 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.securepay.backend.entity.Transaction;
 import com.securepay.backend.repository.TransactionRepository;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
+import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SecurePayIntegrationTests {
+
+    private static HttpServer mlMockServer;
+    private static int mlMockPort;
+
+    @BeforeAll
+    static void startMlStubServer() throws Exception {
+        mlMockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mlMockServer.createContext("/health", exchange -> {
+            byte[] body = "{\"status\":\"UP\",\"modelsLoaded\":true,\"modelVersion\":\"1.0\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        mlMockServer.createContext("/predict", exchange -> {
+            byte[] body = ("{\"xgboostProbability\":0.05,\"predictedClass\":\"LEGITIMATE\","
+                    + "\"anomalyScore\":0.10,\"isAnomaly\":false,\"modelVersion\":\"1.0\",\"isFallback\":false}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        mlMockServer.start();
+        mlMockPort = mlMockServer.getAddress().getPort();
+    }
+
+    @AfterAll
+    static void stopMlStubServer() {
+        if (mlMockServer != null) {
+            mlMockServer.stop(0);
+        }
+    }
+
+    @DynamicPropertySource
+    static void configureMlProperties(DynamicPropertyRegistry registry) {
+        registry.add("payguard.ml.base-url", () -> "http://127.0.0.1:" + mlMockPort);
+    }
 
     @LocalServerPort
     private int port;

@@ -5,9 +5,14 @@ import com.securepay.backend.entity.IntegritySnapshot;
 import com.securepay.backend.entity.Transaction;
 import com.securepay.backend.repository.IntegrityAuditLogRepository;
 import com.securepay.backend.repository.IntegritySnapshotRepository;
+import com.securepay.backend.repository.TransactionRepository;
 import com.securepay.backend.security.HashUtil;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -19,23 +24,63 @@ public class IntegrityService {
 
     public static final String RESULT_NO_TAMPER = "NO TAMPER";
     public static final String RESULT_TAMPER_DETECTED = "TAMPER DETECTED";
+    public static final String STATUS_VALID = "VALID";
+    public static final String STATUS_TAMPERED = "TAMPERED";
+    public static final String STATUS_NOT_APPLICABLE = "NOT_APPLICABLE";
 
-    private final PaymentService paymentService;
+    private final TransactionRepository transactionRepository;
     private final IntegritySnapshotRepository snapshotRepository;
     private final IntegrityAuditLogRepository auditLogRepository;
 
-    public IntegrityService(PaymentService paymentService,
+    public IntegrityService(TransactionRepository transactionRepository,
                             IntegritySnapshotRepository snapshotRepository,
                             IntegrityAuditLogRepository auditLogRepository) {
-        this.paymentService = paymentService;
+        this.transactionRepository = transactionRepository;
         this.snapshotRepository = snapshotRepository;
         this.auditLogRepository = auditLogRepository;
     }
 
     @Transactional
     public String verifyTransaction(String transactionId, String userEmail) {
-        Transaction tx = paymentService.getAuthorizedTransactionEntity(transactionId, userEmail);
-        IntegritySnapshot snapshot = snapshotRepository.findByTransactionId(transactionId).orElse(null);
+        Transaction tx = getAuthorizedTransaction(transactionId, userEmail);
+        IntegrityEvaluation evaluation = evaluateIntegrity(tx);
+
+        if (STATUS_NOT_APPLICABLE.equals(evaluation.getIntegrityStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Integrity verification applies only to completed SUCCESS transactions (current status: " + tx.getStatus() + ")"
+            );
+        }
+
+        String result = STATUS_VALID.equals(evaluation.getIntegrityStatus())
+                ? RESULT_NO_TAMPER
+                : RESULT_TAMPER_DETECTED;
+
+        IntegrityAuditLog auditLog = new IntegrityAuditLog();
+        auditLog.setTransactionId(tx.getTransactionId());
+        auditLog.setResult(result);
+        auditLog.setOriginalHash(evaluation.getOriginalHash() != null ? evaluation.getOriginalHash() : "");
+        auditLog.setCurrentHash(evaluation.getCurrentHash() != null ? evaluation.getCurrentHash() : "");
+        auditLog.setChangedFields(evaluation.getChangedFields());
+        auditLog.setVerificationTime(LocalDateTime.now());
+        auditLogRepository.save(auditLog);
+
+        return result;
+    }
+
+    public IntegrityEvaluation evaluateIntegrity(Transaction tx) {
+        IntegritySnapshot snapshot = snapshotRepository.findByTransactionId(tx.getTransactionId()).orElse(null);
+
+        if (snapshot == null && (tx.getIntegrityHash() == null || tx.getIntegrityHash().isBlank())) {
+            return new IntegrityEvaluation(
+                    STATUS_NOT_APPLICABLE,
+                    null,
+                    null,
+                    null,
+                    false,
+                    "Transaction has not reached completed SUCCESS state"
+            );
+        }
 
         String currentHash = HashUtil.computeTransactionHash(
                 tx.getTransactionId(),
@@ -49,27 +94,37 @@ public class IntegrityService {
         String originalHash = snapshot != null ? snapshot.getOriginalHash() : tx.getIntegrityHash();
         String changedFields = detectChangedFields(tx, snapshot, currentHash, originalHash);
 
-        boolean intact = originalHash.equals(currentHash)
-                && originalHash.equals(tx.getIntegrityHash())
+        boolean intact = originalHash != null
+                && originalHash.equals(currentHash)
+                && Objects.equals(originalHash, tx.getIntegrityHash())
                 && "None".equals(changedFields);
 
-        String result = intact ? RESULT_NO_TAMPER : RESULT_TAMPER_DETECTED;
-
-        IntegrityAuditLog auditLog = new IntegrityAuditLog();
-        auditLog.setTransactionId(tx.getTransactionId());
-        auditLog.setResult(result);
-        auditLog.setOriginalHash(originalHash);
-        auditLog.setCurrentHash(currentHash);
-        auditLog.setChangedFields(changedFields);
-        auditLog.setVerificationTime(LocalDateTime.now());
-        auditLogRepository.save(auditLog);
-
-        return result;
+        return new IntegrityEvaluation(
+                intact ? STATUS_VALID : STATUS_TAMPERED,
+                originalHash,
+                snapshot != null ? snapshot.getOriginalHash() : null,
+                currentHash,
+                snapshot != null,
+                changedFields
+        );
     }
 
     public List<IntegrityAuditLog> getAuditLogs(String transactionId, String userEmail) {
-        paymentService.getAuthorizedTransactionEntity(transactionId, userEmail);
+        getAuthorizedTransaction(transactionId, userEmail);
         return auditLogRepository.findByTransactionIdOrderByVerificationTimeDescIdDesc(transactionId);
+    }
+
+    private Transaction getAuthorizedTransaction(String transactionId, String userEmail) {
+        Transaction transaction = transactionRepository.findByTransactionId(transactionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
+
+        if (!transaction.getUserEmail().equalsIgnoreCase(userEmail)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not authorized to access this transaction"
+            );
+        }
+        return transaction;
     }
 
     private String detectChangedFields(Transaction tx,
@@ -77,7 +132,7 @@ public class IntegrityService {
                                        String currentHash,
                                        String originalHash) {
         if (snapshot == null) {
-            return currentHash.equals(originalHash)
+            return Objects.equals(currentHash, originalHash)
                     ? "None"
                     : "Transaction payload does not match stored integrity hash";
         }
@@ -112,5 +167,16 @@ public class IntegrityService {
         }
 
         return diffs.isEmpty() ? "None" : String.join("\n", diffs);
+    }
+
+    @Data
+    @AllArgsConstructor
+    public static class IntegrityEvaluation {
+        private final String integrityStatus;
+        private final String originalHash;
+        private final String snapshotHash;
+        private final String currentHash;
+        private final boolean snapshotPresent;
+        private final String changedFields;
     }
 }

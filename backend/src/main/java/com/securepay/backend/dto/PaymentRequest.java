@@ -20,4 +20,6 @@ public class PaymentRequest {
     private String remarks;
 
     private String paymentMethod;
+
+    private String idempotencyKey;
 }
