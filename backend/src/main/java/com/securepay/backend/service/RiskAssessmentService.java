@@ -1,5 +1,9 @@
 package com.securepay.backend.service;
 
+import com.securepay.backend.fraud.AggregatedRiskResult;
+import com.securepay.backend.fraud.DecisionOutcome;
+import com.securepay.backend.fraud.MlPredictionResult;
+import com.securepay.backend.fraud.RiskAssessmentResult;
 import com.securepay.backend.fraud.RuleEngineReport;
 import org.springframework.stereotype.Service;
 
@@ -7,16 +11,25 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Orchestrates pre-transaction risk assessment across feature extraction and rule evaluation.
- * Expanded in subsequent phases with ML scoring, aggregation, decisions, and AI explanations.
+ * Orchestrates full pre-transaction fraud assessment: feature extraction, rule evaluation,
+ * ML inference, risk aggregation, and deterministic transaction decisioning.
  */
 @Service
 public class RiskAssessmentService {
 
     private final FraudDetectionService fraudDetectionService;
+    private final PayGuardMlClient mlClient;
+    private final RiskAggregator riskAggregator;
+    private final TransactionDecisionService decisionService;
 
-    public RiskAssessmentService(FraudDetectionService fraudDetectionService) {
+    public RiskAssessmentService(FraudDetectionService fraudDetectionService,
+                                 PayGuardMlClient mlClient,
+                                 RiskAggregator riskAggregator,
+                                 TransactionDecisionService decisionService) {
         this.fraudDetectionService = fraudDetectionService;
+        this.mlClient = mlClient;
+        this.riskAggregator = riskAggregator;
+        this.decisionService = decisionService;
     }
 
     public RuleEngineReport assessRulesOnly(String userEmail,
@@ -25,5 +38,33 @@ public class RiskAssessmentService {
                                             String paymentMethod,
                                             LocalDateTime referenceTime) {
         return fraudDetectionService.detect(userEmail, receiver, amount, paymentMethod, referenceTime);
+    }
+
+    public RiskAssessmentResult assessTransaction(String userEmail,
+                                                  String receiver,
+                                                  BigDecimal amount,
+                                                  String paymentMethod,
+                                                  LocalDateTime referenceTime) {
+        return assessTransaction(userEmail, receiver, amount, paymentMethod, referenceTime, null);
+    }
+
+    public RiskAssessmentResult assessTransaction(String userEmail,
+                                                  String receiver,
+                                                  BigDecimal amount,
+                                                  String paymentMethod,
+                                                  LocalDateTime referenceTime,
+                                                  String excludeTransactionId) {
+        RuleEngineReport ruleReport = fraudDetectionService.detect(
+                userEmail, receiver, amount, paymentMethod, referenceTime, excludeTransactionId);
+        MlPredictionResult mlPrediction = mlClient.predict(ruleReport.getFeatures());
+        AggregatedRiskResult aggregatedRisk = riskAggregator.aggregate(ruleReport, mlPrediction);
+        DecisionOutcome decisionOutcome = decisionService.decide(aggregatedRisk, ruleReport);
+
+        return RiskAssessmentResult.builder()
+                .ruleReport(ruleReport)
+                .mlPrediction(mlPrediction)
+                .aggregatedRisk(aggregatedRisk)
+                .decisionOutcome(decisionOutcome)
+                .build();
     }
 }
