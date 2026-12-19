@@ -199,7 +199,7 @@ body {
    FORM
 ================================= */
 
-form {
+.payment-card form {
   padding: 18px 20px 15px;
 }
 

@@ -195,7 +195,7 @@ body{
 
 }
 
-button{
+.login-card button{
 
     width:100%;
 
@@ -219,7 +219,7 @@ button{
 
 }
 
-button:hover{
+.login-card button:hover{
 
     transform:translateY(-2px);
 

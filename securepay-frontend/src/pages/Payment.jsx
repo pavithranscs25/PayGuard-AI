@@ -6,15 +6,26 @@ import {
   FileText,
   X,
   ShieldCheck,
+  ShieldAlert,
+  Clock3,
   Home,
   CheckCircle,
   AlertCircle,
   Loader2,
+  Sparkles,
+  ExternalLink,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { clearStoredSession, getStoredToken } from "../services/authApi";
+import { confirmPendingPayment, sendPayment } from "../services/payguardApi";
+import { DecisionBadge, RiskScoreBadge, SeverityBadge } from "../components/RiskBadges";
 import "./Payment.css";
+import "../components/PayGuardShared.css";
 
-const API_BASE_URL = "http://localhost:8080";
+const generateKey = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 function Payment() {
   const navigate = useNavigate();
@@ -25,42 +36,24 @@ function Payment() {
     remarks: "",
     paymentMethod: "UPI",
   });
-
+  const [idempotencyKey, setIdempotencyKey] = useState(generateKey);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [paymentResult, setPaymentResult] = useState(null);
 
-  // ==========================================
-  // HANDLE INPUT CHANGE
-  // ==========================================
-
   const handleChange = (e) => {
     const { name, value } = e.target;
-
     setFormData((prev) => ({
       ...prev,
       [name]: value,
     }));
-
-    if (error) {
-      setError("");
-    }
+    if (error) setError("");
   };
-
-  // ==========================================
-  // HANDLE PAYMENT
-  // ==========================================
 
   const handlePayment = async (e) => {
     e.preventDefault();
-
     setError("");
-    setSuccess(false);
-
-    // ------------------------------------------
-    // FRONTEND VALIDATION
-    // ------------------------------------------
 
     if (!formData.receiver.trim()) {
       setError("Please enter receiver name.");
@@ -72,391 +65,321 @@ function Payment() {
       return;
     }
 
-    // ------------------------------------------
-    // GET JWT TOKEN
-    // ------------------------------------------
-
-    const token = localStorage.getItem("token");
-
+    const token = getStoredToken();
     if (!token) {
       setError("Your session has expired. Please login again.");
-
-      setTimeout(() => {
-        navigate("/login");
-      }, 1500);
-
+      setTimeout(() => navigate("/login"), 1200);
       return;
     }
 
     setLoading(true);
-
     try {
-      // ------------------------------------------
-      // CALL SPRING BOOT BACKEND
-      // POST http://localhost:8080/payment
-      // ------------------------------------------
-
-      const response = await fetch(`${API_BASE_URL}/payment`, {
-        method: "POST",
-
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-
-        body: JSON.stringify({
+      const data = await sendPayment(
+        {
           receiver: formData.receiver.trim(),
           amount: Number(formData.amount),
           remarks: formData.remarks.trim(),
           paymentMethod: formData.paymentMethod,
-        }),
-      });
-
-      // ------------------------------------------
-      // READ RESPONSE SAFELY
-      // ------------------------------------------
-
-      const contentType = response.headers.get("content-type");
-
-      let data;
-
-      if (contentType && contentType.includes("application/json")) {
-        data = await response.json();
-      } else {
-        const text = await response.text();
-        data = text ? { message: text } : {};
-      }
-
-      console.log("Payment API response:", data);
-
-      // ------------------------------------------
-      // UNAUTHORIZED
-      // ------------------------------------------
-
-      if (response.status === 401 || response.status === 403) {
-        localStorage.removeItem("token");
-
+        },
+        idempotencyKey
+      );
+      setPaymentResult(data);
+    } catch (err) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        clearStoredSession();
         setError("Your session has expired. Please login again.");
-
-        setTimeout(() => {
-          navigate("/login");
-        }, 1500);
-
+        setTimeout(() => navigate("/login"), 1200);
         return;
       }
-
-      // ------------------------------------------
-      // BACKEND ERROR
-      // ------------------------------------------
-
-      if (!response.ok) {
-        throw new Error(
-          data?.message ||
-            data?.error ||
-            data?.details ||
-            "Payment failed. Please try again."
-        );
-      }
-
-      // ------------------------------------------
-      // PAYMENT SUCCESS
-      // ------------------------------------------
-
-      setPaymentResult(data);
-      setSuccess(true);
-
-      // Clear form
-      setFormData({
-        receiver: "",
-        amount: "",
-        remarks: "",
-        paymentMethod: "UPI",
-      });
-    } catch (err) {
-      console.error("Payment error:", err);
-
-      if (err instanceof TypeError) {
-        setError(
-          "Unable to connect to the backend. Make sure Spring Boot is running on port 8080."
-        );
-      } else {
-        setError(
-          err.message || "Unable to process payment. Please try again."
-        );
-      }
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Unable to process payment. Please try again."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  // ==========================================
-  // CANCEL
-  // ==========================================
-
-  const handleCancel = () => {
-    navigate("/dashboard");
+  const handleVerifyConfirm = async (approve) => {
+    if (!paymentResult?.transactionId) return;
+    try {
+      setConfirming(true);
+      setError("");
+      const updated = await confirmPendingPayment(paymentResult.transactionId, {
+        approve,
+        note: approve ? "User confirmed step-up verification" : "User cancelled verification",
+      });
+      setPaymentResult(updated);
+    } catch (err) {
+      setError(
+        err?.response?.data?.message || "Unable to complete verification action."
+      );
+    } finally {
+      setConfirming(false);
+    }
   };
 
-  // ==========================================
-  // AMOUNT CALCULATION
-  // ==========================================
+  const resetForm = () => {
+    setPaymentResult(null);
+    setError("");
+    setIdempotencyKey(generateKey());
+    setFormData({
+      receiver: "",
+      amount: "",
+      remarks: "",
+      paymentMethod: "UPI",
+    });
+  };
 
   const amount = Number(formData.amount) || 0;
-  const charges = 0;
-  const total = amount + charges;
 
-  // ==========================================
-  // SUCCESS SCREEN
-  // ==========================================
+  if (paymentResult) {
+    const status = String(paymentResult.status || "").toUpperCase();
+    const isSuccess = status === "SUCCESS";
+    const isPending = status === "PENDING";
+    const isBlockedOrHeld = status === "HELD" || status === "BLOCKED";
 
-  if (success && paymentResult) {
+    const headerStyle = isSuccess
+      ? {}
+      : isPending
+      ? { background: "linear-gradient(90deg, #b45309, #d97706)" }
+      : { background: "linear-gradient(90deg, #b91c1c, #dc2626)" };
+
+    const headerTitle = isSuccess
+      ? "Payment Successful"
+      : isPending
+      ? "Additional Verification Required"
+      : `Transaction ${status}`;
+
+    const headerSub = isSuccess
+      ? "Approved by PayGuard AI & sealed with SHA-256 integrity fingerprint"
+      : isPending
+      ? "Held in PENDING state by PayGuard AI until verification is completed"
+      : "Prevented by PayGuard AI decision engine; fraud alert generated";
+
     return (
       <div className="payment-page">
-        {/* NAVBAR */}
-
         <nav className="payment-navbar">
           <div className="payment-brand">
-            <div className="brand-icon">
-              <ShieldCheck size={18} />
-            </div>
-
-            <span>
-              Secure<span className="brand-blue">Pay</span>
-            </span>
+            <div className="brand-icon"><ShieldCheck size={18} /></div>
+            <span>Sentinel<span className="brand-blue">Pay</span></span>
           </div>
-
-          <button
-            className="nav-dashboard-btn"
-            onClick={() => navigate("/dashboard")}
-          >
+          <button className="nav-dashboard-btn" onClick={() => navigate("/dashboard")}>
             <Home size={14} />
             Dashboard
           </button>
         </nav>
 
-        {/* SUCCESS CONTENT */}
-
         <main className="payment-container">
           <div className="payment-card">
-            <div className="payment-header">
+            <div className="payment-header" style={headerStyle}>
               <div className="payment-header-left">
                 <div className="send-icon">
-                  <CheckCircle size={22} />
+                  {isSuccess ? (
+                    <CheckCircle size={22} color="#16a34a" />
+                  ) : isPending ? (
+                    <Clock3 size={22} color="#d97706" />
+                  ) : (
+                    <ShieldAlert size={22} color="#dc2626" />
+                  )}
                 </div>
-
                 <div>
-                  <h1>Payment Successful</h1>
-
-                  <p>
-                    Your transaction has been completed successfully
-                  </p>
+                  <h1>{headerTitle}</h1>
+                  <p>{headerSub}</p>
                 </div>
               </div>
-
               <div className="secure-badge">
                 <ShieldCheck size={13} />
-
-                <span>Secure & Verified</span>
+                <span>PayGuard Decision: {paymentResult.decision || status}</span>
               </div>
             </div>
 
-            {/* SUCCESS DETAILS */}
+            <div style={{ padding: "18px 20px" }}>
+              {error && (
+                <div className="pg-error-state" style={{ marginBottom: "14px", padding: "10px", textAlign: "left" }}>
+                  {error}
+                </div>
+              )}
 
-            <div className="summary-section">
-              <h2>Transaction Details</h2>
-
-              <div className="summary-row">
-                <span>Transaction ID</span>
-
-                <strong>
-                  {paymentResult.transactionId ||
-                    paymentResult.transactionID ||
-                    paymentResult.id ||
-                    "-"}
-                </strong>
+              <div className="summary-section" style={{ marginBottom: "14px" }}>
+                <h2>Transaction &amp; Risk Summary</h2>
+                <div className="summary-row">
+                  <span>Transaction ID</span>
+                  <strong>{paymentResult.transactionId}</strong>
+                </div>
+                <div className="summary-row">
+                  <span>Sender → Receiver</span>
+                  <strong>{paymentResult.sender} → {paymentResult.receiver}</strong>
+                </div>
+                <div className="summary-row">
+                  <span>Amount</span>
+                  <strong>₹{Number(paymentResult.amount || 0).toFixed(2)}</strong>
+                </div>
+                <div className="summary-row">
+                  <span>Payment Status</span>
+                  <strong>{paymentResult.status}</strong>
+                </div>
+                <div className="summary-row">
+                  <span>PayGuard Risk Score / Decision</span>
+                  <span style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
+                    <RiskScoreBadge score={paymentResult.riskScore} />
+                    <DecisionBadge decision={paymentResult.decision} />
+                  </span>
+                </div>
+                <div className="summary-row">
+                  <span>ML Signals (XGBoost / Isolation Forest)</span>
+                  <strong>
+                    {paymentResult.xgboostProbability !== null && paymentResult.xgboostProbability !== undefined
+                      ? `${(paymentResult.xgboostProbability * 100).toFixed(1)}% / ${(paymentResult.anomalyScore * 100).toFixed(1)}%`
+                      : "ML Unavailable (Safe Fallback)"}
+                  </strong>
+                </div>
+                {paymentResult.integrityHash && (
+                  <div className="summary-row">
+                    <span>SHA-256 Fingerprint</span>
+                    <strong style={{ fontFamily: "monospace", fontSize: "9px" }}>
+                      {paymentResult.integrityHash.slice(0, 24)}...
+                    </strong>
+                  </div>
+                )}
               </div>
 
-              <div className="summary-row">
-                <span>Sender</span>
+              {paymentResult.aiExplanation && (
+                <div className="pg-explanation-box">
+                  <div className="pg-explanation-header">
+                    <strong><Sparkles size={13} /> PayGuard AI Explanation</strong>
+                    <span className="pg-badge pg-badge-info">
+                      {paymentResult.explanationFromAi ? "Gemini AI" : "Structured Fallback"}
+                    </span>
+                  </div>
+                  <p>{paymentResult.aiExplanation}</p>
+                </div>
+              )}
 
-                <strong>
-                  {paymentResult.sender || "-"}
-                </strong>
-              </div>
+              {Array.isArray(paymentResult.triggeredRules) && paymentResult.triggeredRules.length > 0 && (
+                <div style={{ marginBottom: "14px" }}>
+                  <div style={{ fontSize: "11px", fontWeight: 700, marginBottom: "6px", color: "#334155" }}>
+                    Triggered Fraud Rules
+                  </div>
+                  <div className="pg-rule-list">
+                    {paymentResult.triggeredRules.map((r) => (
+                      <div key={r.ruleId} className="pg-rule-item triggered">
+                        <div>
+                          <h4>{r.ruleName}</h4>
+                          <p>{r.description}</p>
+                        </div>
+                        <SeverityBadge severity={r.severity} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-              <div className="summary-row">
-                <span>Receiver</span>
+              {isPending && (
+                <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="pg-btn-success"
+                    style={{ flex: 1 }}
+                    disabled={confirming}
+                    onClick={() => handleVerifyConfirm(true)}
+                  >
+                    <CheckCircle size={15} />
+                    {confirming ? "Verifying..." : "Verify & Complete Payment"}
+                  </button>
+                  <button
+                    type="button"
+                    className="pg-btn-danger"
+                    disabled={confirming}
+                    onClick={() => handleVerifyConfirm(false)}
+                  >
+                    Cancel Transaction
+                  </button>
+                </div>
+              )}
 
-                <strong>
-                  {paymentResult.receiver || formData.receiver || "-"}
-                </strong>
-              </div>
-
-              <div className="summary-row">
-                <span>Amount</span>
-
-                <strong>
-                  ₹
-                  {paymentResult.amount !== undefined
-                    ? paymentResult.amount
-                    : amount}
-                </strong>
-              </div>
-
-              <div className="summary-row">
-                <span>Status</span>
-
-                <strong>
-                  <CheckCircle size={15} />
-
-                  {paymentResult.status || "SUCCESS"}
-                </strong>
-              </div>
-
-              <div className="summary-row">
-                <span>Time</span>
-
-                <strong>
-                  {paymentResult.timestamp
-                    ? new Date(
-                        paymentResult.timestamp
-                      ).toLocaleString()
-                    : paymentResult.createdAt
-                    ? new Date(
-                        paymentResult.createdAt
-                      ).toLocaleString()
-                    : "-"}
-                </strong>
+              <div className="payment-actions" style={{ marginTop: "8px" }}>
+                <button
+                  type="button"
+                  className="cancel-btn"
+                  onClick={() => navigate(`/transaction/${encodeURIComponent(paymentResult.transactionId)}`)}
+                >
+                  <ExternalLink size={14} />
+                  Lifecycle
+                </button>
+                {isBlockedOrHeld && (
+                  <button
+                    type="button"
+                    className="cancel-btn"
+                    onClick={() => navigate("/alerts")}
+                  >
+                    <ShieldAlert size={14} />
+                    Alerts
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="send-payment-btn"
+                  onClick={resetForm}
+                >
+                  <Send size={14} />
+                  New Payment
+                </button>
               </div>
             </div>
-
-            {/* ACTIONS */}
-
-            <div className="payment-actions">
-              <button
-                type="button"
-                className="cancel-btn"
-                onClick={() => navigate("/dashboard")}
-              >
-                <Home size={15} />
-                Dashboard
-              </button>
-
-              <button
-                type="button"
-                className="send-payment-btn"
-                onClick={() => {
-                  setSuccess(false);
-                  setPaymentResult(null);
-                  setError("");
-                }}
-              >
-                <Send size={15} />
-                New Payment
-              </button>
-            </div>
-          </div>
-
-          {/* SECURITY MESSAGE */}
-
-          <div className="payment-security-note">
-            <ShieldCheck size={15} />
-
-            <span>
-              Transaction recorded successfully.
-              <br />
-              SentinelPay integrity verification will protect this transaction.
-            </span>
           </div>
         </main>
       </div>
     );
   }
 
-  // ==========================================
-  // PAYMENT FORM
-  // ==========================================
-
   return (
     <div className="payment-page">
-      {/* NAVBAR */}
-
       <nav className="payment-navbar">
         <div className="payment-brand">
-          <div className="brand-icon">
-            <ShieldCheck size={18} />
-          </div>
-
-          <span>
-            Secure<span className="brand-blue">Pay</span>
-          </span>
+          <div className="brand-icon"><ShieldCheck size={18} /></div>
+          <span>Sentinel<span className="brand-blue">Pay</span></span>
         </div>
-
-        <button
-          className="nav-dashboard-btn"
-          onClick={() => navigate("/dashboard")}
-        >
+        <button className="nav-dashboard-btn" onClick={() => navigate("/dashboard")}>
           <Home size={14} />
           Dashboard
         </button>
       </nav>
 
-      {/* MAIN CONTENT */}
-
       <main className="payment-container">
         <div className="payment-card">
-          {/* BLUE HEADER */}
-
           <div className="payment-header">
             <div className="payment-header-left">
-              <div className="send-icon">
-                <Send size={22} />
-              </div>
-
+              <div className="send-icon"><Send size={22} /></div>
               <div>
                 <h1>Send Secure Payment</h1>
-
-                <p>
-                  Make a secure and verified transaction
-                </p>
+                <p>Pre-transaction PayGuard AI fraud screening + SHA-256 verification</p>
               </div>
             </div>
-
             <div className="secure-badge">
               <ShieldCheck size={13} />
-
-              <span>Secure &amp; Verified</span>
+              <span>PayGuard Protected</span>
             </div>
           </div>
 
-          {/* PAYMENT FORM */}
-
           <form onSubmit={handlePayment}>
-            {/* ERROR */}
-
             {error && (
-              <div className="payment-error">
+              <div className="payment-error" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "10px", marginBottom: "12px", borderRadius: "8px", background: "#fef2f2", color: "#dc2626", fontSize: "11px" }}>
                 <AlertCircle size={16} />
-
                 <span>{error}</span>
               </div>
             )}
 
-            {/* RECEIVER */}
-
             <div className="form-group">
-              <label htmlFor="receiver">
-                Receiver Name
-              </label>
-
+              <label htmlFor="receiver">Receiver Name</label>
               <div className="input-wrapper">
                 <User size={15} />
-
                 <input
                   id="receiver"
                   type="text"
                   name="receiver"
-                  placeholder="Enter receiver name"
+                  placeholder="Enter receiver name or UPI handle"
                   value={formData.receiver}
                   onChange={handleChange}
                   disabled={loading}
@@ -464,16 +387,10 @@ function Payment() {
               </div>
             </div>
 
-            {/* AMOUNT */}
-
             <div className="form-group">
-              <label htmlFor="amount">
-                Amount
-              </label>
-
+              <label htmlFor="amount">Amount</label>
               <div className="input-wrapper">
                 <IndianRupee size={15} />
-
                 <input
                   id="amount"
                   type="number"
@@ -488,16 +405,10 @@ function Payment() {
               </div>
             </div>
 
-            {/* REMARKS */}
-
             <div className="form-group">
-              <label htmlFor="remarks">
-                Remarks (Optional)
-              </label>
-
+              <label htmlFor="remarks">Remarks (Optional)</label>
               <div className="input-wrapper textarea-wrapper">
                 <FileText size={15} />
-
                 <textarea
                   id="remarks"
                   name="remarks"
@@ -510,112 +421,70 @@ function Payment() {
               </div>
             </div>
 
-            {/* PAYMENT METHOD */}
-
             <div className="form-group payment-method-group">
               <label>Payment Method</label>
-
               <div className="payment-methods">
                 <label className="method-option selected">
                   <input
                     type="radio"
                     name="paymentMethod"
                     value="UPI"
-                    checked={
-                      formData.paymentMethod === "UPI"
-                    }
+                    checked={formData.paymentMethod === "UPI"}
                     onChange={handleChange}
                     disabled={loading}
                   />
-
                   <div className="upi-logo-circle">
-                    <span className="upi-logo-text">
-                      UPI
-                    </span>
-
-                    <span className="upi-logo-arrow">
-                      ›
-                    </span>
+                    <span className="upi-logo-text">UPI</span>
+                    <span className="upi-logo-arrow">›</span>
                   </div>
-
-                  <span className="upi-label">
-                    UPI
-                  </span>
+                  <span className="upi-label">UPI</span>
                 </label>
               </div>
             </div>
 
-            {/* DIVIDER */}
-
             <div className="section-divider"></div>
-
-            {/* TRANSACTION SUMMARY */}
 
             <div className="summary-section">
               <h2>Transaction Summary</h2>
-
               <div className="summary-row">
                 <span>Receiver</span>
-
-                <strong>
-                  {formData.receiver || "—"}
-                </strong>
+                <strong>{formData.receiver || "—"}</strong>
               </div>
-
               <div className="summary-row">
                 <span>Amount</span>
-
-                <strong>
-                  ₹{amount.toFixed(2)}
+                <strong>₹{amount.toFixed(2)}</strong>
+              </div>
+              <div className="summary-row">
+                <span>Idempotency Protection</span>
+                <strong style={{ fontFamily: "monospace", fontSize: "9px" }}>
+                  {idempotencyKey.slice(0, 14)}...
                 </strong>
               </div>
-
-              <div className="summary-row">
-                <span>Charges</span>
-
-                <strong>₹0.00</strong>
-              </div>
-
               <div className="summary-row">
                 <span>Total</span>
-
-                <strong>
-                  ₹{total.toFixed(2)}
-                </strong>
+                <strong>₹{amount.toFixed(2)}</strong>
               </div>
             </div>
-
-            {/* ACTION BUTTONS */}
 
             <div className="payment-actions">
               <button
                 type="button"
                 className="cancel-btn"
-                onClick={handleCancel}
+                onClick={() => navigate("/dashboard")}
                 disabled={loading}
               >
                 <X size={15} />
                 Cancel
               </button>
-
-              <button
-                type="submit"
-                className="send-payment-btn"
-                disabled={loading}
-              >
+              <button type="submit" className="send-payment-btn" disabled={loading}>
                 {loading ? (
                   <>
-                    <Loader2
-                      size={15}
-                      className="spin"
-                    />
-
-                    Processing...
+                    <Loader2 size={15} className="spin" />
+                    Assessing &amp; Processing...
                   </>
                 ) : (
                   <>
                     <ShieldCheck size={15} />
-
                     Send Payment
                   </>
                 )}
@@ -624,15 +493,10 @@ function Payment() {
           </form>
         </div>
 
-        {/* SECURITY MESSAGE */}
-
         <div className="payment-security-note">
           <ShieldCheck size={15} />
-
           <span>
-            Your transaction is protected with bank-level security and
-            <br />
-            SHA-256 integrity verification
+            Evaluated by PayGuard AI (6 Rules + XGBoost + Isolation Forest) before completion and sealed with SHA-256.
           </span>
         </div>
       </main>

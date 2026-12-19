@@ -967,6 +967,10 @@ button {
   .security-card {
     width: 100%;
   }
+
+  .quick-actions {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
 }
 
 /* =========================================================
@@ -1029,7 +1033,7 @@ button {
   }
 
   .quick-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
   }
 
   .quick-action-card {

@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
 import {
-  LayoutDashboard,
-  CreditCard,
-  ArrowLeftRight,
-  ShieldCheck,
-  User,
-  Settings,
-  LogOut,
   Bell,
   ChevronDown,
   Send,
@@ -17,657 +9,173 @@ import {
   MoreVertical,
   CheckCircle2,
   Clock3,
-  XCircle,
   Shield,
+  ShieldCheck,
+  ShieldAlert,
   Wallet,
   Activity,
-  TrendingUp,
+  BrainCircuit,
+  AlertTriangle,
+  ArrowLeftRight,
 } from "lucide-react";
-
+import AppSidebar from "../components/AppSidebar";
+import {
+  DecisionBadge,
+  IntegrityBadge,
+  PaymentStatusBadge,
+  RiskScoreBadge,
+} from "../components/RiskBadges";
+import {
+  clearStoredSession,
+  getProfile,
+  getStoredToken,
+} from "../services/authApi";
+import {
+  fetchDashboardSummary,
+  fetchPaymentHistory,
+} from "../services/payguardApi";
 import "./Dashboard.css";
-
-const API_URL = "http://localhost:8080";
+import "../components/PayGuardShared.css";
 
 function Dashboard() {
   const navigate = useNavigate();
 
-  // =========================================
-  // STATE
-  // =========================================
-
+  const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [userName, setUserName] = useState("User");
+  const [userName, setUserName] = useState(
+    localStorage.getItem("username") || "User"
+  );
 
-  // =========================================
-  // GET JWT TOKEN
-  // =========================================
+  const loadDashboard = async () => {
+    const token = getStoredToken();
+    if (!token) {
+      navigate("/");
+      return;
+    }
 
-  const getToken = () => {
-    return (
-      localStorage.getItem("token") ||
-      localStorage.getItem("jwtToken") ||
-      localStorage.getItem("accessToken")
-    );
-  };
-
-  // =========================================
-  // FETCH TRANSACTIONS
-  // =========================================
-
-  const fetchTransactions = async () => {
     try {
       setLoading(true);
       setError("");
 
-      const token = getToken();
+      const [summaryData, historyData, profileRes] = await Promise.all([
+        fetchDashboardSummary(),
+        fetchPaymentHistory(),
+        localStorage.getItem("username")
+          ? Promise.resolve(null)
+          : getProfile(token).catch(() => null),
+      ]);
 
-      console.log("Dashboard JWT:", token);
+      setSummary(summaryData);
+      setTransactions(Array.isArray(historyData) ? historyData : []);
 
-      if (!token) {
-        navigate("/");
-        return;
+      if (profileRes?.data?.name) {
+        localStorage.setItem("username", profileRes.data.name);
+        setUserName(profileRes.data.name);
       }
-
-      const response = await fetch(`${API_URL}/payment/history`, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      console.log(
-        "Transaction History Status:",
-        response.status
-      );
-
-      // =========================================
-      // AUTHENTICATION FAILURE
-      // =========================================
-
-      if (response.status === 401 || response.status === 403) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("jwtToken");
-        localStorage.removeItem("accessToken");
-
-        navigate("/");
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Failed to load transactions (${response.status})`
-        );
-      }
-
-      const data = await response.json();
-
-      console.log(
-        "Transaction API Response:",
-        data
-      );
-
-      // =========================================
-      // HANDLE DIFFERENT BACKEND RESPONSE TYPES
-      // =========================================
-
-      let transactionList = [];
-
-      if (Array.isArray(data)) {
-        transactionList = data;
-      } else if (Array.isArray(data.transactions)) {
-        transactionList = data.transactions;
-      } else if (Array.isArray(data.content)) {
-        transactionList = data.content;
-      } else if (Array.isArray(data.data)) {
-        transactionList = data.data;
-      }
-
-      console.log(
-        "Transactions loaded:",
-        transactionList
-      );
-
-      setTransactions(transactionList);
     } catch (err) {
-      console.error(
-        "Dashboard transaction error:",
-        err
-      );
-
-      setTransactions([]);
-
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        clearStoredSession();
+        navigate("/");
+        return;
+      }
       setError(
-        err.message ||
-          "Unable to load transaction history."
+        err?.response?.data?.message ||
+          err.message ||
+          "Unable to load dashboard security data."
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // =========================================
-  // LOAD DASHBOARD
-  // =========================================
-
   useEffect(() => {
-    fetchTransactions();
-
-    const storedName =
-      localStorage.getItem("username");
-
-    if (storedName) {
-      setUserName(storedName);
-    } else {
-      const token = getToken();
-      if (token) {
-        fetch(`${API_URL}/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((profile) => {
-            if (profile?.name) {
-              localStorage.setItem("username", profile.name);
-              setUserName(profile.name);
-            }
-          })
-          .catch(() => {});
-      }
-    }
+    loadDashboard();
   }, []);
-
-  // =========================================
-  // LOGOUT
-  // =========================================
-
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("jwtToken");
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("username");
-
-    navigate("/");
-  };
-
-  // =========================================
-  // NAVIGATION
-  // =========================================
-
-  const handleNavigation = (path) => {
-    navigate(path);
-  };
-
-  // =========================================
-  // OPEN TRANSACTION
-  // =========================================
-
-  const handleViewTransaction = (transactionId) => {
-    if (!transactionId) {
-      console.error(
-        "Transaction ID is missing"
-      );
-      return;
-    }
-
-    console.log(
-      "Opening transaction:",
-      transactionId
-    );
-
-    navigate(
-      `/transaction/${encodeURIComponent(
-        transactionId
-      )}`
-    );
-  };
-
-  // =========================================
-  // FORMAT AMOUNT
-  // =========================================
 
   const formatAmount = (amount) => {
     const number = Number(amount);
-
-    if (Number.isNaN(number)) {
-      return "₹0.00";
-    }
-
+    if (Number.isNaN(number)) return "₹0.00";
     return `₹${number.toLocaleString("en-IN", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
   };
 
-  // =========================================
-  // FORMAT DATE
-  // =========================================
-
   const formatDate = (date) => {
-    if (!date) {
-      return "-";
-    }
-
+    if (!date) return "-";
     try {
       const parsedDate = new Date(date);
-
-      if (Number.isNaN(parsedDate.getTime())) {
-        return date;
-      }
-
-      return parsedDate.toLocaleString(
-        "en-IN",
-        {
-          dateStyle: "medium",
-          timeStyle: "short",
-        }
-      );
+      if (Number.isNaN(parsedDate.getTime())) return date;
+      return parsedDate.toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
     } catch {
       return date;
     }
   };
 
-  // =========================================
-  // NORMALIZE BACKEND DATA
-  // =========================================
-
-  const normalizedTransactions =
-    transactions.map((transaction) => {
-      const transactionId =
-        transaction.transactionId ||
-        transaction.transaction_id ||
-        transaction.id;
-
-      const receiver =
-        transaction.receiver ||
-        transaction.receiverName ||
-        transaction.recipient ||
-        "Unknown";
-
-      const receiverUpi =
-        transaction.receiverUpi ||
-        transaction.receiverUPI ||
-        transaction.upi ||
-        "-";
-
-      const amount =
-        transaction.amount ?? 0;
-
-      const status =
-        transaction.status ||
-        "Unknown";
-
-      const date =
-        transaction.timestamp ||
-        transaction.createdAt ||
-        transaction.date;
-
-      return {
-        ...transaction,
-
-        id: transactionId,
-
-        receiver,
-        upi: receiverUpi,
-        amount,
-        status,
-        date,
-      };
-    });
-
-  // =========================================
-  // SEARCH
-  // =========================================
-
-  const filteredTransactions =
-    normalizedTransactions.filter(
-      (transaction) => {
-        const txStatus = String(transaction.status || "").toUpperCase();
-        if (statusFilter !== "ALL" && txStatus !== statusFilter) {
-          return false;
-        }
-
-        const search =
-          searchTerm
-            .toLowerCase()
-            .trim();
-
-        if (!search) {
-          return true;
-        }
-
-        return (
-          String(transaction.id || "")
-            .toLowerCase()
-            .includes(search) ||
-
-          String(transaction.receiver || "")
-            .toLowerCase()
-            .includes(search) ||
-
-          String(transaction.amount || "")
-            .toLowerCase()
-            .includes(search) ||
-
-          String(transaction.status || "")
-            .toLowerCase()
-            .includes(search) ||
-
-          String(transaction.upi || "")
-            .toLowerCase()
-            .includes(search)
-        );
-      }
+  const filteredTransactions = transactions.filter((tx) => {
+    const txStatus = String(tx.status || "").toUpperCase();
+    if (statusFilter !== "ALL" && txStatus !== statusFilter) {
+      return false;
+    }
+    const q = searchTerm.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      String(tx.transactionId || "").toLowerCase().includes(q) ||
+      String(tx.receiver || "").toLowerCase().includes(q) ||
+      String(tx.amount || "").toLowerCase().includes(q) ||
+      String(tx.status || "").toLowerCase().includes(q) ||
+      String(tx.decision || "").toLowerCase().includes(q)
     );
+  });
 
   const cycleStatusFilter = () => {
-    const order = ["ALL", "SUCCESS", "PENDING", "FAILED"];
+    const order = ["ALL", "SUCCESS", "PENDING", "HELD", "BLOCKED", "FAILED"];
     const nextIndex = (order.indexOf(statusFilter) + 1) % order.length;
     setStatusFilter(order[nextIndex]);
   };
 
-  // =========================================
-  // STATISTICS
-  // =========================================
-
-  const totalPayments =
-    normalizedTransactions.length;
-
-  const successfulPayments =
-    normalizedTransactions.filter(
-      (transaction) => {
-        const status =
-          String(
-            transaction.status || ""
-          ).toLowerCase();
-
-        return (
-          status === "success" ||
-          status === "successful" ||
-          status === "completed"
-        );
-      }
-    ).length;
-
-  const totalAmount =
-    normalizedTransactions.reduce(
-      (total, transaction) => {
-        return (
-          total +
-          Number(
-            transaction.amount || 0
-          )
-        );
-      },
-      0
-    );
-
-  const successRate =
-    totalPayments > 0
-      ? (
-          (successfulPayments /
-            totalPayments) *
-          100
-        ).toFixed(1)
-      : "0.0";
-
-  // =========================================
-  // STATUS BADGE
-  // =========================================
-
-  const renderStatus = (status) => {
-    const normalizedStatus =
-      String(
-        status || ""
-      ).toLowerCase();
-
-    if (
-      normalizedStatus === "success" ||
-      normalizedStatus === "successful" ||
-      normalizedStatus === "completed"
-    ) {
-      return (
-        <span className="status-badge status-success">
-          <CheckCircle2 size={13} />
-          Success
-        </span>
-      );
-    }
-
-    if (
-      normalizedStatus === "pending" ||
-      normalizedStatus === "processing"
-    ) {
-      return (
-        <span className="status-badge status-pending">
-          <Clock3 size={13} />
-          Pending
-        </span>
-      );
-    }
-
-    if (
-      normalizedStatus === "failed" ||
-      normalizedStatus === "failure"
-    ) {
-      return (
-        <span className="status-badge status-failed">
-          <XCircle size={13} />
-          Failed
-        </span>
-      );
-    }
-
-    return (
-      <span className="status-badge">
-        {status || "Unknown"}
-      </span>
-    );
-  };
-
-  // =========================================
-  // RENDER
-  // =========================================
+  const totalTx = summary?.totalTransactions ?? transactions.length;
+  const successTx = summary?.successfulTransactions ?? 0;
+  const pendingTx = summary?.pendingTransactions ?? 0;
+  const blockedAndHeldTx =
+    (summary?.blockedTransactions ?? 0) + (summary?.heldTransactions ?? 0);
+  const suspiciousTx = summary?.suspiciousTransactions ?? 0;
+  const totalAlerts = summary?.totalFraudAlerts ?? 0;
+  const openAlerts = summary?.openFraudAlerts ?? 0;
+  const validIntegrity = summary?.validIntegrityRecords ?? 0;
+  const tamperedRecords = summary?.tamperedTransactionRecords ?? 0;
 
   return (
     <div className="dashboard-container">
-
-      {/* =====================================
-          SIDEBAR
-      ===================================== */}
-
-      <aside className="sidebar">
-
-        <div className="sidebar-logo">
-
-          <div className="logo-icon">
-            <ShieldCheck size={23} />
-          </div>
-
-          <div className="logo-text">
-            <span className="logo-name">
-              Sentinel
-            </span>
-
-            <span className="logo-pay">
-              Pay
-            </span>
-          </div>
-
-        </div>
-
-        <nav className="sidebar-nav">
-
-          {/* MAIN */}
-
-          <div className="nav-section">
-
-            <p className="nav-title">
-              MAIN
-            </p>
-
-            <button
-              className="nav-item active"
-              onClick={() =>
-                handleNavigation(
-                  "/dashboard"
-                )
-              }
-            >
-              <LayoutDashboard size={18} />
-              <span>Dashboard</span>
-            </button>
-
-          </div>
-
-          {/* PAYMENTS */}
-
-          <div className="nav-section">
-
-            <p className="nav-title">
-              PAYMENTS
-            </p>
-
-            <button
-              className="nav-item"
-              onClick={() =>
-                handleNavigation(
-                  "/payment"
-                )
-              }
-            >
-              <CreditCard size={18} />
-              <span>Send Payment</span>
-            </button>
-
-            <button
-              className="nav-item"
-              onClick={() =>
-                handleNavigation(
-                  "/history"
-                )
-              }
-            >
-              <ArrowLeftRight size={18} />
-              <span>Transactions</span>
-            </button>
-
-          </div>
-
-          {/* SECURITY */}
-
-          <div className="nav-section">
-
-            <p className="nav-title">
-              SECURITY
-            </p>
-
-            <button
-              className="nav-item"
-              onClick={() =>
-                navigate("/integrity")
-              }
-            >
-              <ShieldCheck size={18} />
-              <span>Integrity Engine</span>
-            </button>
-
-          </div>
-
-          {/* ACCOUNT */}
-
-          <div className="nav-section">
-
-            <p className="nav-title">
-              ACCOUNT
-            </p>
-
-            <button
-              className="nav-item"
-              onClick={() =>
-                handleNavigation(
-                  "/profile"
-                )
-              }
-            >
-              <User size={18} />
-              <span>Profile</span>
-            </button>
-
-            <button
-              className="nav-item"
-              onClick={() =>
-                handleNavigation(
-                  "/settings"
-                )
-              }
-            >
-              <Settings size={18} />
-              <span>Settings</span>
-            </button>
-
-          </div>
-
-        </nav>
-
-        {/* LOGOUT */}
-
-        <div className="sidebar-bottom">
-
-          <button
-            className="logout-button"
-            onClick={handleLogout}
-          >
-            <LogOut size={18} />
-            <span>Logout</span>
-          </button>
-
-        </div>
-
-      </aside>
-
-      {/* =====================================
-          MAIN CONTENT
-      ===================================== */}
+      <AppSidebar openAlertsCount={openAlerts} />
 
       <main className="main-content">
-
-        {/* HEADER */}
-
         <header className="top-header">
-
           <div className="mobile-logo">
-
             <div className="logo-icon">
               <ShieldCheck size={20} />
             </div>
-
             <div className="logo-text">
-
-              <span className="logo-name">
-                Sentinel
-              </span>
-
-              <span className="logo-pay">
-                Pay
-              </span>
-
+              <span className="logo-name">Sentinel</span>
+              <span className="logo-pay">Pay</span>
             </div>
-
           </div>
 
           <div className="header-right">
-
             <button
               className="notification-button"
-              onClick={() => navigate("/history")}
-              title="View recent transactions"
+              onClick={() => navigate("/alerts")}
+              title="View Fraud Alerts"
             >
               <Bell size={19} />
-              <span className="notification-dot"></span>
+              {openAlerts > 0 && <span className="notification-dot"></span>}
             </button>
 
             <div
@@ -676,722 +184,343 @@ function Dashboard() {
               style={{ cursor: "pointer" }}
               title="Open profile"
             >
-
               <div className="user-avatar">
-                {userName
-                  .charAt(0)
-                  .toUpperCase()}
+                {userName.charAt(0).toUpperCase()}
               </div>
-
               <div className="header-user-info">
-
-                <span className="header-user-name">
-                  {userName}
-                </span>
-
-                <span className="header-user-role">
-                  User Account
-                </span>
-
+                <span className="header-user-name">{userName}</span>
+                <span className="header-user-role">SentinelPay – PayGuard AI</span>
               </div>
-
-              <ChevronDown
-                size={16}
-                className="user-chevron"
-              />
-
+              <ChevronDown size={16} className="user-chevron" />
             </div>
-
           </div>
-
         </header>
 
-        {/* =====================================
-            PAGE CONTENT
-        ===================================== */}
-
         <div className="page-content">
-
           {/* WELCOME */}
-
           <section className="welcome-section">
-
             <div>
-
-              <h1>
-                Welcome back 👋
-              </h1>
-
-              <p>
-                Welcome back, {userName}
-              </p>
-
+              <h1>SentinelPay – PayGuard AI</h1>
+              <p>Welcome back, {userName} • End-to-end Fraud Prevention &amp; SHA-256 Integrity Verification</p>
               <div className="security-message">
-
                 <ShieldCheck size={16} />
-
                 <span>
-                  Your account is protected
-                  with SHA-256 verification.
+                  DETECT → ASSESS → PREVENT → PROCESS → VERIFY active across all payments.
                 </span>
-
               </div>
-
             </div>
 
             <div className="verification-badge">
-
               <span className="verified-dot"></span>
-
-              SHA-256 VERIFIED
-
+              {summary?.mlServiceReachable ? "ML + SHA-256 ACTIVE" : "SHA-256 + FALLBACK GUARD"}
             </div>
-
           </section>
 
-          {/* =====================================
-              SUMMARY
-          ===================================== */}
-
-          <section className="summary-grid">
-
-            {/* TOTAL AMOUNT */}
-
-            <div className="summary-card balance-card">
-
-              <div className="card-top">
-
-                <div>
-
-                  <p className="card-label">
-                    Total Amount Sent
-                  </p>
-
-                  <h2>
-                    {formatAmount(
-                      totalAmount
-                    )}
-                  </h2>
-
-                </div>
-
-                <div className="card-icon balance-icon">
-                  <Wallet size={21} />
-                </div>
-
+          {/* 8 REQUIRED UNIFIED SECURITY METRICS */}
+          <section className="pg-kpi-grid">
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Total Transactions</span>
+                <div className="pg-kpi-icon pg-icon-blue"><Activity size={17} /></div>
               </div>
-
-              <div className="card-footer">
-
-                <span className="green-dot"></span>
-
-                Based on transaction
-                history
-
-              </div>
-
+              <div className="pg-kpi-value">{totalTx}</div>
+              <div className="pg-kpi-sub">Sent volume: {formatAmount(summary?.totalAmountSent ?? 0)}</div>
             </div>
 
-            {/* TOTAL PAYMENTS */}
-
-            <div className="summary-card">
-
-              <div className="card-top">
-
-                <div>
-
-                  <p className="card-label">
-                    Total Payments
-                  </p>
-
-                  <h2>
-                    {totalPayments}
-                  </h2>
-
-                </div>
-
-                <div className="card-icon payment-icon">
-                  <Activity size={21} />
-                </div>
-
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Successful Transactions</span>
+                <div className="pg-kpi-icon pg-icon-green"><CheckCircle2 size={17} /></div>
               </div>
-
-              <div className="card-footer">
-
-                <TrendingUp size={14} />
-
-                All transactions
-
-              </div>
-
+              <div className="pg-kpi-value">{successTx}</div>
+              <div className="pg-kpi-sub">Cleared by PayGuard &amp; hashed</div>
             </div>
 
-            {/* SUCCESSFUL */}
-
-            <div className="summary-card">
-
-              <div className="card-top">
-
-                <div>
-
-                  <p className="card-label">
-                    Successful Payments
-                  </p>
-
-                  <h2>
-                    {successfulPayments}
-                  </h2>
-
-                </div>
-
-                <div className="card-icon success-icon">
-                  <CheckCircle2 size={21} />
-                </div>
-
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Pending Transactions</span>
+                <div className="pg-kpi-icon pg-icon-amber"><Clock3 size={17} /></div>
               </div>
-
-              <div className="card-footer success-text">
-
-                {successRate}%
-                success rate
-
-              </div>
-
+              <div className="pg-kpi-value">{pendingTx}</div>
+              <div className="pg-kpi-sub">Awaiting VERIFY step-up confirmation</div>
             </div>
 
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Blocked / Held</span>
+                <div className="pg-kpi-icon pg-icon-red"><ShieldAlert size={17} /></div>
+              </div>
+              <div className="pg-kpi-value">{blockedAndHeldTx}</div>
+              <div className="pg-kpi-sub">
+                {summary?.blockedTransactions ?? 0} blocked • {summary?.heldTransactions ?? 0} held
+              </div>
+            </div>
+
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Suspicious Transactions</span>
+                <div className="pg-kpi-icon pg-icon-amber"><BrainCircuit size={17} /></div>
+              </div>
+              <div className="pg-kpi-value">{suspiciousTx}</div>
+              <div className="pg-kpi-sub">Flagged non-ALLOW assessments</div>
+            </div>
+
+            <div className="pg-kpi-card" onClick={() => navigate("/alerts")} style={{ cursor: "pointer" }}>
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Total Fraud Alerts</span>
+                <div className="pg-kpi-icon pg-icon-red"><AlertTriangle size={17} /></div>
+              </div>
+              <div className="pg-kpi-value">{totalAlerts}</div>
+              <div className="pg-kpi-sub">{openAlerts} open requiring review</div>
+            </div>
+
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Valid Integrity Records</span>
+                <div className="pg-kpi-icon pg-icon-green"><ShieldCheck size={17} /></div>
+              </div>
+              <div className="pg-kpi-value">{validIntegrity}</div>
+              <div className="pg-kpi-sub">SHA-256 fingerprint verified</div>
+            </div>
+
+            <div className="pg-kpi-card">
+              <div className="pg-kpi-top">
+                <span className="pg-kpi-label">Tampered Records</span>
+                <div className="pg-kpi-icon pg-icon-red"><Wallet size={17} /></div>
+              </div>
+              <div className="pg-kpi-value" style={{ color: tamperedRecords > 0 ? "#dc2626" : "#0f172a" }}>
+                {tamperedRecords}
+              </div>
+              <div className="pg-kpi-sub">Hash mismatch detected</div>
+            </div>
           </section>
 
-          {/* =====================================
-              QUICK ACTIONS
-          ===================================== */}
-
+          {/* QUICK ACTIONS */}
           <section className="section-block">
-
             <div className="section-heading">
-
-              <div>
-
-                <h2>
-                  Quick Actions
-                </h2>
-
-                <p>
-                  Manage your payments quickly
-                </p>
-
-              </div>
-
+              <h2>Quick Security Actions</h2>
+              <p>Initiate payments, simulate fraud risk, inspect alerts, or verify hashes</p>
             </div>
 
-            <div className="quick-actions">
-
-              {/* SEND PAYMENT */}
-
-              <button
-                className="quick-action-card"
-                onClick={() =>
-                  handleNavigation(
-                    "/payment"
-                  )
-                }
-              >
-
-                <div className="quick-action-icon blue-action">
-                  <Send size={21} />
-                </div>
-
+            <div className="quick-actions" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+              <button className="quick-action-card" onClick={() => navigate("/payment")}>
+                <div className="quick-action-icon blue-action"><Send size={20} /></div>
                 <div className="quick-action-content">
-
-                  <h3>
-                    Send Payment
-                  </h3>
-
-                  <p>
-                    Make a secure payment
-                  </p>
-
+                  <h3>Send Payment</h3>
+                  <p>AI-guarded transaction</p>
                 </div>
-
-                <span className="action-arrow">
-                  →
-                </span>
-
+                <span className="action-arrow">→</span>
               </button>
 
-              {/* TRANSACTIONS */}
-
-              <button
-                className="quick-action-card"
-                onClick={() =>
-                  handleNavigation(
-                    "/history"
-                  )
-                }
-              >
-
-                <div className="quick-action-icon purple-action">
-                  <ArrowLeftRight size={21} />
-                </div>
-
+              <button className="quick-action-card" onClick={() => navigate("/fraud-detection")}>
+                <div className="quick-action-icon purple-action"><BrainCircuit size={20} /></div>
                 <div className="quick-action-content">
-
-                  <h3>
-                    Transactions
-                  </h3>
-
-                  <p>
-                    View payment history
-                  </p>
-
+                  <h3>Fraud Analyzer</h3>
+                  <p>Rules + XGBoost + ISO</p>
                 </div>
-
-                <span className="action-arrow">
-                  →
-                </span>
-
+                <span className="action-arrow">→</span>
               </button>
 
-              {/* VERIFY PAYMENT
-                  NOW GOES TO INTEGRITY */}
-
-              <button
-                className="quick-action-card"
-                onClick={() =>
-                  navigate("/integrity")
-                }
-              >
-
-                <div className="quick-action-icon green-action">
-
-                  <ShieldCheck size={21} />
-
+              <button className="quick-action-card" onClick={() => navigate("/alerts")}>
+                <div className="quick-action-icon" style={{ background: "#fef2f2", color: "#dc2626" }}>
+                  <ShieldAlert size={20} />
                 </div>
-
                 <div className="quick-action-content">
-
-                  <h3>
-                    Verify Payment
-                  </h3>
-
-                  <p>
-                    Check payment integrity
-                  </p>
-
+                  <h3>Fraud Alerts</h3>
+                  <p>{openAlerts} open alerts</p>
                 </div>
-
-                <span className="action-arrow">
-                  →
-                </span>
-
+                <span className="action-arrow">→</span>
               </button>
 
+              <button className="quick-action-card" onClick={() => navigate("/integrity")}>
+                <div className="quick-action-icon green-action"><ShieldCheck size={20} /></div>
+                <div className="quick-action-content">
+                  <h3>Integrity Engine</h3>
+                  <p>Verify SHA-256 hash</p>
+                </div>
+                <span className="action-arrow">→</span>
+              </button>
             </div>
-
           </section>
 
-          {/* =====================================
-              LOWER GRID
-          ===================================== */}
-
+          {/* LOWER GRID */}
           <div className="dashboard-lower-grid">
-
-            {/* TRANSACTIONS */}
-
             <section className="transactions-section">
-
               <div className="transactions-header">
-
                 <div>
-
-                  <h2>
-                    Recent Transactions
-                  </h2>
-
-                  <p>
-                    Your latest payment activity
-                  </p>
-
+                  <h2>Recent Transactions</h2>
+                  <p>Risk assessment, decision policy, payment &amp; SHA-256 status</p>
                 </div>
-
-                <button
-                  className="view-all-button"
-                  onClick={() =>
-                    handleNavigation(
-                      "/history"
-                    )
-                  }
-                >
+                <button className="view-all-button" onClick={() => navigate("/history")}>
                   View All →
                 </button>
-
               </div>
 
-              {/* SEARCH */}
-
               <div className="transaction-tools">
-
                 <div className="search-box">
-
                   <Search size={17} />
-
                   <input
                     type="text"
                     placeholder="Search transactions..."
                     value={searchTerm}
-                    onChange={(e) =>
-                      setSearchTerm(
-                        e.target.value
-                      )
-                    }
+                    onChange={(e) => setSearchTerm(e.target.value)}
                   />
-
                 </div>
-
-                <button
-                  type="button"
-                  className="filter-button"
-                  onClick={cycleStatusFilter}
-                >
-
+                <button type="button" className="filter-button" onClick={cycleStatusFilter}>
                   <Filter size={16} />
-
                   {statusFilter === "ALL" ? "Filter: All" : `Filter: ${statusFilter}`}
-
                   <ChevronDown size={14} />
-
                 </button>
-
               </div>
-
-              {/* TABLE */}
 
               <div className="table-wrapper">
-
                 {loading ? (
-
-                  <div
-                    style={{
-                      padding: "30px",
-                      textAlign: "center",
-                    }}
-                  >
-                    Loading transactions...
-                  </div>
-
+                  <div style={{ padding: "30px", textAlign: "center" }}>Loading transactions...</div>
                 ) : error ? (
-
-                  <div
-                    style={{
-                      padding: "30px",
-                      textAlign: "center",
-                      color: "#dc2626",
-                    }}
-                  >
-                    {error}
-                  </div>
-
+                  <div style={{ padding: "30px", textAlign: "center", color: "#dc2626" }}>{error}</div>
                 ) : filteredTransactions.length === 0 ? (
-
-                  <div
-                    style={{
-                      padding: "30px",
-                      textAlign: "center",
-                      color: "#64748b",
-                    }}
-                  >
+                  <div style={{ padding: "30px", textAlign: "center", color: "#64748b" }}>
                     No transactions found.
                   </div>
-
                 ) : (
-
                   <table className="transactions-table">
-
                     <thead>
-
                       <tr>
-
-                        <th>
-                          TRANSACTION
-                        </th>
-
-                        <th>
-                          RECEIVER
-                        </th>
-
-                        <th>
-                          AMOUNT
-                        </th>
-
-                        <th>
-                          STATUS
-                        </th>
-
-                        <th>
-                          DATE
-                        </th>
-
-                        <th>
-                          ACTION
-                        </th>
-
+                        <th>TRANSACTION</th>
+                        <th>RECEIVER</th>
+                        <th>AMOUNT</th>
+                        <th>RISK / DECISION</th>
+                        <th>STATUS</th>
+                        <th>INTEGRITY</th>
+                        <th>ACTION</th>
                       </tr>
-
                     </thead>
-
                     <tbody>
-
-                      {filteredTransactions
-                        .slice(0, 5)
-                        .map(
-                          (transaction) => (
-
-                            <tr
-                              key={
-                                transaction.id
-                              }
+                      {filteredTransactions.slice(0, 6).map((tx) => (
+                        <tr key={tx.transactionId}>
+                          <td>
+                            <span className="transaction-id">{tx.transactionId}</span>
+                            <div className="transaction-date">{formatDate(tx.timestamp)}</div>
+                          </td>
+                          <td>
+                            <div className="receiver-cell">
+                              <div className="receiver-avatar">
+                                {(tx.receiver || "U").charAt(0).toUpperCase()}
+                              </div>
+                              <div>
+                                <span className="receiver-name">{tx.receiver}</span>
+                                <span className="receiver-upi">{tx.receiverUpi || "-"}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td><span className="amount">{formatAmount(tx.amount)}</span></td>
+                          <td>
+                            <div style={{ display: "flex", gap: "5px", alignItems: "center", flexWrap: "wrap" }}>
+                              <RiskScoreBadge score={tx.riskScore} />
+                              <DecisionBadge decision={tx.decision} />
+                            </div>
+                          </td>
+                          <td><PaymentStatusBadge status={tx.status} /></td>
+                          <td><IntegrityBadge status={tx.integrityStatus} /></td>
+                          <td>
+                            <button
+                              className="more-button"
+                              onClick={() => navigate(`/transaction/${encodeURIComponent(tx.transactionId)}`)}
+                              title="View full lifecycle"
                             >
-
-                              <td>
-
-                                <span className="transaction-id">
-
-                                  {
-                                    transaction.id
-                                  }
-
-                                </span>
-
-                              </td>
-
-                              <td>
-
-                                <div className="receiver-cell">
-
-                                  <div className="receiver-avatar">
-
-                                    {transaction.receiver
-                                      .charAt(
-                                        0
-                                      )
-                                      .toUpperCase()}
-
-                                  </div>
-
-                                  <div>
-
-                                    <span className="receiver-name">
-
-                                      {
-                                        transaction.receiver
-                                      }
-
-                                    </span>
-
-                                    <span className="receiver-upi">
-
-                                      {
-                                        transaction.upi
-                                      }
-
-                                    </span>
-
-                                  </div>
-
-                                </div>
-
-                              </td>
-
-                              <td>
-
-                                <span className="amount">
-
-                                  {formatAmount(
-                                    transaction.amount
-                                  )}
-
-                                </span>
-
-                              </td>
-
-                              <td>
-
-                                {renderStatus(
-                                  transaction.status
-                                )}
-
-                              </td>
-
-                              <td>
-
-                                <span className="transaction-date">
-
-                                  {formatDate(
-                                    transaction.date
-                                  )}
-
-                                </span>
-
-                              </td>
-
-                              <td>
-
-                                <button
-                                  className="more-button"
-                                  onClick={() =>
-                                    handleViewTransaction(
-                                      transaction.id
-                                    )
-                                  }
-                                  title="View transaction"
-                                >
-
-                                  <MoreVertical
-                                    size={17}
-                                  />
-
-                                </button>
-
-                              </td>
-
-                            </tr>
-
-                          )
-                        )}
-
+                              <MoreVertical size={17} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
-
                   </table>
-
                 )}
-
               </div>
-
             </section>
 
-            {/* =====================================
-                SECURITY STATUS
-            ===================================== */}
-
+            {/* SECURITY STATUS CARD */}
             <aside className="security-card">
-
               <div className="security-card-header">
-
                 <div className="security-main-icon">
-
                   <Shield size={23} />
-
                 </div>
-
                 <div>
-
-                  <h2>
-                    Security Status
-                  </h2>
-
-                  <p>
-                    Your account is secure
-                  </p>
-
+                  <h2>Security Posture</h2>
+                  <p>Live SentinelPay + PayGuard AI</p>
                 </div>
-
               </div>
 
               <div className="security-status-main">
-
-                <div className="security-check">
-
-                  <CheckCircle2 size={17} />
-
+                <div
+                  className="security-check"
+                  style={{
+                    background: tamperedRecords > 0 ? "#fef2f2" : "#f0fdf4",
+                    color: tamperedRecords > 0 ? "#dc2626" : "#16a34a",
+                  }}
+                >
+                  {tamperedRecords > 0 ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}
                 </div>
-
                 <div>
-
-                  <strong>
-                    All Systems Secure
+                  <strong style={{ color: tamperedRecords > 0 ? "#dc2626" : "#15803d" }}>
+                    {tamperedRecords > 0
+                      ? `${tamperedRecords} Tampered Record(s)`
+                      : "All Integrity Hashes Valid"}
                   </strong>
-
                   <span>
-                    Protection is active
+                    {openAlerts > 0
+                      ? `${openAlerts} open fraud alert(s) pending review`
+                      : "No unresolved fraud alerts"}
                   </span>
-
                 </div>
-
               </div>
 
               <div className="security-details">
-
                 <div className="security-row">
-
-                  <span>
-                    SHA-256 Integrity
+                  <span>ML Inference Service</span>
+                  <span
+                    className="secure-value"
+                    style={{ color: summary?.mlServiceReachable ? "#16a34a" : "#b45309" }}
+                  >
+                    {summary?.mlServiceReachable ? "Online" : "Offline (Safe Floor)"}
                   </span>
-
+                </div>
+                <div className="security-row">
+                  <span>ML Model Version</span>
+                  <span className="secure-time">{summary?.mlModelVersion || "Unavailable"}</span>
+                </div>
+                <div className="security-row">
+                  <span>SHA-256 Integrity</span>
                   <span className="secure-value">
-
                     <CheckCircle2 size={14} />
-
-                    Verified
-
+                    {validIntegrity} Valid
                   </span>
-
                 </div>
-
                 <div className="security-row">
-
-                  <span>
-                    Account Protection
-                  </span>
-
-                  <span className="secure-value">
-
-                    <CheckCircle2 size={14} />
-
-                    Active
-
-                  </span>
-
+                  <span>Rule Engine</span>
+                  <span className="secure-value">6 Rules Active</span>
                 </div>
-
-                <div className="security-row">
-
-                  <span>
-                    Last Verification
-                  </span>
-
-                  <span className="secure-time">
-                    Just now
-                  </span>
-
-                </div>
-
               </div>
-
-              {/* =====================================
-                  VERIFY SECURITY
-                  FIXED → /integrity
-              ===================================== */}
 
               <button
                 className="verify-security-button"
-                onClick={() =>
-                  navigate("/integrity")
-                }
+                onClick={() => navigate("/fraud-detection")}
               >
-
-                <ShieldCheck size={16} />
-
-                Verify Security
-
+                <BrainCircuit size={16} />
+                Open Fraud Analyzer
               </button>
-
+              <button
+                className="verify-security-button"
+                style={{ marginTop: "8px", background: "#0f172a" }}
+                onClick={() => navigate("/integrity")}
+              >
+                <ArrowLeftRight size={16} />
+                Verify Transaction Hash
+              </button>
             </aside>
-
           </div>
-
         </div>
-
       </main>
-
     </div>
   );
 }

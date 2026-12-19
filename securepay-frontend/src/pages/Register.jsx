@@ -82,9 +82,9 @@ function Register() {
         <div className="logo-section">
           <div className="shield">🛡️</div>
 
-          <h1>SecurePay</h1>
+          <h1>SentinelPay</h1>
 
-          <p>Secure Payment Verification Platform</p>
+          <p>PayGuard AI Fraud Defense &amp; SHA-256 Integrity Platform</p>
         </div>
 
         <form onSubmit={handleSubmit}>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, ShieldCheck, Settings, CreditCard } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getProfile } from "../services/authApi";
+import { fetchPaymentHistory } from "../services/payguardApi";
 import "./AccountPages.css";
 
 function Profile() {
@@ -29,13 +30,9 @@ function Profile() {
     const loadData = async () => {
       try {
         setLoading(true);
-        const [profileRes, historyRes] = await Promise.all([
+        const [profileRes, historyData] = await Promise.all([
           getProfile(token),
-          fetch("http://localhost:8080/payment/history", {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }),
+          fetchPaymentHistory().catch(() => []),
         ]);
 
         if (profileRes.data) {
@@ -52,11 +49,8 @@ function Profile() {
           }
         }
 
-        if (historyRes.ok) {
-          const historyData = await historyRes.json();
-          if (Array.isArray(historyData)) {
-            setTxCount(historyData.length);
-          }
+        if (Array.isArray(historyData)) {
+          setTxCount(historyData.length);
         }
       } catch (err) {
         if (err.response?.status === 401 || err.response?.status === 403) {

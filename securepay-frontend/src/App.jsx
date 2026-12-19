@@ -6,6 +6,8 @@ import Payment from "./pages/Payment";
 import History from "./pages/History";
 import IntegrityEngine from "./pages/IntegrityEngine";
 import TransactionDetails from "./pages/TransactionDetails";
+import FraudDetection from "./pages/FraudDetection";
+import FraudAlerts from "./pages/FraudAlerts";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
 
@@ -20,6 +22,8 @@ function App() {
         <Route path="/payment" element={<Payment />} />
         <Route path="/history" element={<History />} />
         <Route path="/transaction/:transactionId" element={<TransactionDetails />} />
+        <Route path="/fraud-detection" element={<FraudDetection />} />
+        <Route path="/alerts" element={<FraudAlerts />} />
         <Route path="/integrity" element={<IntegrityEngine />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />

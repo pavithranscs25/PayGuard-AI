@@ -1,682 +1,268 @@
 import React, { useEffect, useState } from "react";
-import {
-  Search,
-  ArrowLeft,
-  CheckCircle2,
-  Clock3,
-  XCircle,
-  ChevronRight,
-} from "lucide-react";
+import { Search, ArrowLeft, XCircle, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { clearStoredSession, getStoredToken } from "../services/authApi";
+import { fetchPaymentHistory } from "../services/payguardApi";
+import {
+  DecisionBadge,
+  IntegrityBadge,
+  PaymentStatusBadge,
+  RiskScoreBadge,
+} from "../components/RiskBadges";
 import "./History.css";
+import "../components/PayGuardShared.css";
 
 function History() {
   const navigate = useNavigate();
 
   const [transactions, setTransactions] = useState([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // =========================================
-  // GET JWT TOKEN
-  // =========================================
-  const getToken = () => {
-    return (
-      localStorage.getItem("token") ||
-      localStorage.getItem("jwtToken") ||
-      localStorage.getItem("accessToken")
-    );
-  };
+  const loadHistory = async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setError("You are not logged in. Please login again.");
+      setLoading(false);
+      return;
+    }
 
-  // =========================================
-  // FETCH TRANSACTIONS
-  // =========================================
-  const fetchTransactions = async () => {
     try {
       setLoading(true);
       setError("");
-
-      const token = getToken();
-
-      console.log("JWT Token:", token);
-
-      if (!token) {
-        setError("You are not logged in. Please login again.");
-        return;
-      }
-
-      const response = await fetch(
-        "http://localhost:8080/payment/history",
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      console.log(
-        "Transaction History API status:",
-        response.status
-      );
-
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "Authentication failed. Please login again."
-        );
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Failed to fetch transactions (${response.status})`
-        );
-      }
-
-      const data = await response.json();
-
-      console.log(
-        "Transactions from backend:",
-        data
-      );
-
-      const transactionList = Array.isArray(data)
-        ? data
-        : Array.isArray(data.content)
-        ? data.content
-        : Array.isArray(data.data)
-        ? data.data
-        : [];
-
-      setTransactions(transactionList);
-
+      const data = await fetchPaymentHistory();
+      setTransactions(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error(
-        "Transaction fetch error:",
-        err
-      );
-
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        clearStoredSession();
+        setError("Authentication failed. Please login again.");
+      } else {
+        setError(
+          err?.response?.data?.message ||
+            "Unable to load transactions. Please check whether the backend is running."
+        );
+      }
       setTransactions([]);
-
-      setError(
-        err.message ||
-          "Unable to load transactions. Please check whether the backend is running."
-      );
     } finally {
       setLoading(false);
     }
   };
 
-  // =========================================
-  // LOAD TRANSACTIONS
-  // =========================================
   useEffect(() => {
-    fetchTransactions();
+    loadHistory();
   }, []);
 
-  // =========================================
-  // SEARCH
-  // =========================================
-  const filteredTransactions =
-    transactions.filter((transaction) => {
-      const searchValue =
-        search.toLowerCase().trim();
-
-      const transactionId =
-        transaction.transactionId ||
-        transaction.transaction_id ||
-        "";
-
-      const receiver =
-        transaction.receiver ||
-        transaction.receiverName ||
-        transaction.recipient ||
-        "";
-
-      const amount =
-        transaction.amount || "";
-
-      const timestamp =
-        transaction.timestamp ||
-        "";
-
-      const status =
-        transaction.status || "";
-
-      return (
-        String(transactionId)
-          .toLowerCase()
-          .includes(searchValue) ||
-
-        String(receiver)
-          .toLowerCase()
-          .includes(searchValue) ||
-
-        String(amount)
-          .toLowerCase()
-          .includes(searchValue) ||
-
-        String(timestamp)
-          .toLowerCase()
-          .includes(searchValue) ||
-
-        String(status)
-          .toLowerCase()
-          .includes(searchValue)
-      );
-    });
-
-  // =========================================
-  // STATUS
-  // =========================================
-  const getStatus = (status) => {
-    const normalizedStatus =
-      String(status || "").toLowerCase();
-
-    if (
-      normalizedStatus === "success" ||
-      normalizedStatus === "completed" ||
-      normalizedStatus === "successful"
-    ) {
-      return (
-        <span className="history-status history-success">
-          <CheckCircle2 size={14} />
-          Success
-        </span>
-      );
+  const filteredTransactions = transactions.filter((tx) => {
+    const txStatus = String(tx.status || "").toUpperCase();
+    if (statusFilter !== "ALL" && txStatus !== statusFilter) {
+      return false;
     }
-
-    if (
-      normalizedStatus === "pending" ||
-      normalizedStatus === "processing"
-    ) {
-      return (
-        <span className="history-status history-pending">
-          <Clock3 size={14} />
-          Pending
-        </span>
-      );
-    }
-
+    const q = search.toLowerCase().trim();
+    if (!q) return true;
     return (
-      <span className="history-status history-failed">
-        <XCircle size={14} />
-        Failed
-      </span>
+      String(tx.transactionId || "").toLowerCase().includes(q) ||
+      String(tx.receiver || "").toLowerCase().includes(q) ||
+      String(tx.amount || "").toLowerCase().includes(q) ||
+      String(tx.status || "").toLowerCase().includes(q) ||
+      String(tx.decision || "").toLowerCase().includes(q) ||
+      String(tx.integrityStatus || "").toLowerCase().includes(q)
     );
-  };
+  });
 
-  // =========================================
-  // OPEN TRANSACTION DETAILS
-  // =========================================
-  const openTransaction = (transaction) => {
-
-    // IMPORTANT:
-    // Backend searches using transaction_id.
-    // Therefore ALWAYS use transactionId first.
-
-    const transactionId =
-      transaction.transactionId ||
-      transaction.transaction_id;
-
-    console.log(
-      "Opening transaction:",
-      transactionId
-    );
-
-    console.log(
-      "Complete transaction object:",
-      transaction
-    );
-
-    if (!transactionId) {
-      console.error(
-        "Transaction ID not found:",
-        transaction
-      );
-
-      return;
-    }
-
-    // Correct:
-    // /transaction/TX1EDD6E4D26
-
-    navigate(
-      `/transaction/${encodeURIComponent(transactionId)}`
-    );
-  };
-
-  // =========================================
-  // FORMAT DATE
-  // =========================================
   const formatDate = (timestamp) => {
-    if (!timestamp) {
-      return "N/A";
-    }
-
+    if (!timestamp) return "N/A";
     try {
-      return new Date(timestamp).toLocaleString(
-        "en-IN",
-        {
-          dateStyle: "medium",
-          timeStyle: "short",
-        }
-      );
-    } catch (error) {
+      return new Date(timestamp).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    } catch {
       return timestamp;
     }
   };
 
-  // =========================================
-  // LOADING
-  // =========================================
   if (loading) {
     return (
       <div className="history-page">
         <div className="history-loading">
-
           <div className="history-loader"></div>
-
-          <p>
-            Loading transactions...
-          </p>
-
+          <p>Loading transactions...</p>
         </div>
       </div>
     );
   }
 
-  // =========================================
-  // ERROR
-  // =========================================
   if (error) {
     return (
       <div className="history-page">
-
         <div className="history-error">
-
           <XCircle size={35} />
-
-          <h2>
-            Unable to Load Transactions
-          </h2>
-
-          <p>
-            {error}
-          </p>
-
-          <button
-            className="retry-button"
-            onClick={fetchTransactions}
-          >
-            Try Again
-          </button>
-
-          <button
-            className="back-history-button"
-            onClick={() =>
-              navigate("/dashboard")
-            }
-          >
+          <h2>Unable to Load Transactions</h2>
+          <p>{error}</p>
+          <button className="retry-button" onClick={loadHistory}>Try Again</button>
+          <button className="back-history-button" onClick={() => navigate("/dashboard")}>
             <ArrowLeft size={16} />
             Back to Dashboard
           </button>
-
         </div>
-
       </div>
     );
   }
 
-  // =========================================
-  // MAIN UI
-  // =========================================
   return (
     <div className="history-page">
-
-      {/* HEADER */}
       <div className="history-header">
-
         <div className="history-title-section">
-
-          <button
-            className="history-back-button"
-            onClick={() =>
-              navigate("/dashboard")
-            }
-          >
+          <button className="history-back-button" onClick={() => navigate("/dashboard")}>
             <ArrowLeft size={18} />
           </button>
-
           <div>
-
-            <h1>
-              Transaction History
-            </h1>
-
-            <p>
-              View and search your recent
-              payment transactions
-            </p>
-
+            <h1>Transaction History</h1>
+            <p>Fraud assessments, risk scores, payment outcomes, and SHA-256 integrity status</p>
           </div>
-
         </div>
-
       </div>
 
-      {/* CARD */}
       <div className="history-card">
-
-        {/* SEARCH */}
-        <div className="history-search-section">
-
+        <div className="history-search-section" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
           <div className="history-search-box">
-
             <Search size={18} />
-
             <input
               type="text"
-              placeholder="Search transaction..."
+              placeholder="Search transaction ID, receiver, decision, or status..."
               value={search}
-              onChange={(e) =>
-                setSearch(e.target.value)
-              }
+              onChange={(e) => setSearch(e.target.value)}
             />
-
           </div>
 
+          <div className="pg-filter-pills">
+            {["ALL", "SUCCESS", "PENDING", "HELD", "BLOCKED", "FAILED"].map((st) => (
+              <button
+                key={st}
+                type="button"
+                className={`pg-filter-pill ${statusFilter === st ? "active" : ""}`}
+                onClick={() => setStatusFilter(st)}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="history-divider"></div>
 
-        {/* DESKTOP TABLE */}
         <div className="history-table-wrapper">
-
           <table className="history-table">
-
             <thead>
-
               <tr>
-
-                <th>
-                  TRANSACTION ID
-                </th>
-
-                <th>
-                  RECEIVER
-                </th>
-
-                <th>
-                  AMOUNT
-                </th>
-
-                <th>
-                  DATE
-                </th>
-
-                <th>
-                  STATUS
-                </th>
-
+                <th>TRANSACTION ID</th>
+                <th>RECEIVER</th>
+                <th>AMOUNT</th>
+                <th>ASSESSMENT / RISK</th>
+                <th>PAYMENT STATUS</th>
+                <th>INTEGRITY</th>
+                <th>DATE</th>
                 <th></th>
-
               </tr>
-
             </thead>
-
             <tbody>
-
               {filteredTransactions.length > 0 ? (
-
-                filteredTransactions.map(
-                  (transaction) => {
-
-                    const transactionId =
-                      transaction.transactionId ||
-                      transaction.transaction_id;
-
-                    const receiver =
-                      transaction.receiver ||
-                      transaction.receiverName ||
-                      transaction.recipient ||
-                      "Unknown";
-
-                    const amount =
-                      Number(
-                        transaction.amount || 0
-                      );
-
-                    const timestamp =
-                      transaction.timestamp;
-
-                    return (
-                      <tr
-                        key={
-                          transactionId ||
-                          transaction.id
-                        }
-                        className="transaction-row"
-                        onClick={() =>
-                          openTransaction(
-                            transaction
-                          )
-                        }
-                      >
-
-                        <td>
-
-                          <span className="history-transaction-id">
-
-                            {transactionId ||
-                              `TXN${transaction.id}`}
-
-                          </span>
-
-                        </td>
-
-                        <td>
-
-                          <span className="history-receiver">
-
-                            {receiver}
-
-                          </span>
-
-                        </td>
-
-                        <td>
-
-                          <span className="history-amount">
-
-                            ₹
-                            {amount.toFixed(2)}
-
-                          </span>
-
-                        </td>
-
-                        <td>
-
-                          <span className="history-date">
-
-                            {formatDate(
-                              timestamp
-                            )}
-
-                          </span>
-
-                        </td>
-
-                        <td>
-
-                          {getStatus(
-                            transaction.status
-                          )}
-
-                        </td>
-
-                        <td>
-
-                          <ChevronRight
-                            size={17}
-                            className="transaction-arrow"
-                          />
-
-                        </td>
-
-                      </tr>
-                    );
-                  }
-                )
-
-              ) : (
-
-                <tr>
-
-                  <td colSpan="6">
-
-                    <div className="history-no-results">
-                      No transactions found
-                    </div>
-
-                  </td>
-
-                </tr>
-
-              )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-        {/* MOBILE */}
-        <div className="history-mobile-list">
-
-          {filteredTransactions.length > 0 ? (
-
-            filteredTransactions.map(
-              (transaction) => {
-
-                const transactionId =
-                  transaction.transactionId ||
-                  transaction.transaction_id;
-
-                const receiver =
-                  transaction.receiver ||
-                  transaction.receiverName ||
-                  transaction.recipient ||
-                  "Unknown";
-
-                const amount =
-                  Number(
-                    transaction.amount || 0
-                  );
-
-                return (
-                  <div
-                    className="history-mobile-card"
-                    key={
-                      transactionId ||
-                      transaction.id
-                    }
+                filteredTransactions.map((tx) => (
+                  <tr
+                    key={tx.transactionId}
+                    className="transaction-row"
                     onClick={() =>
-                      openTransaction(
-                        transaction
-                      )
+                      navigate(`/transaction/${encodeURIComponent(tx.transactionId)}`)
                     }
+                    style={{ cursor: "pointer" }}
                   >
-
-                    <div className="mobile-history-top">
-
-                      <span className="history-transaction-id">
-
-                        {transactionId ||
-                          `TXN${transaction.id}`}
-
+                    <td>
+                      <span className="history-transaction-id">{tx.transactionId}</span>
+                    </td>
+                    <td>
+                      <span className="history-receiver">{tx.receiver}</span>
+                    </td>
+                    <td>
+                      <span className="history-amount">
+                        ₹{Number(tx.amount || 0).toFixed(2)}
                       </span>
-
-                      <ChevronRight
-                        size={17}
-                        className="transaction-arrow"
-                      />
-
-                    </div>
-
-                    <div className="mobile-history-details">
-
-                      <div>
-
-                        <span className="mobile-label">
-                          Receiver
-                        </span>
-
-                        <span className="history-receiver">
-                          {receiver}
-                        </span>
-
-                      </div>
-
-                      <div>
-
-                        <span className="mobile-label">
-                          Amount
-                        </span>
-
-                        <span className="history-amount">
-                          ₹{amount.toFixed(2)}
-                        </span>
-
-                      </div>
-
-                      <div>
-
-                        <span className="mobile-label">
-                          Date
-                        </span>
-
-                        <span className="history-date">
-                          {formatDate(
-                            transaction.timestamp
-                          )}
-                        </span>
-
-                      </div>
-
-                      <div>
-
-                        <span className="mobile-label">
-                          Status
-                        </span>
-
-                        {getStatus(
-                          transaction.status
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: "5px", alignItems: "center", flexWrap: "wrap" }}>
+                        <RiskScoreBadge score={tx.riskScore} />
+                        <DecisionBadge decision={tx.decision} />
+                        {tx.assessmentStatus && (
+                          <span className="pg-badge pg-badge-neutral">{tx.assessmentStatus}</span>
                         )}
-
                       </div>
-
-                    </div>
-
-                  </div>
-                );
-              }
-            )
-
-          ) : (
-
-            <div className="history-mobile-no-results">
-              No transactions found
-            </div>
-
-          )}
-
+                    </td>
+                    <td><PaymentStatusBadge status={tx.status} /></td>
+                    <td><IntegrityBadge status={tx.integrityStatus} /></td>
+                    <td>
+                      <span className="history-date">{formatDate(tx.timestamp)}</span>
+                    </td>
+                    <td>
+                      <ChevronRight size={17} className="transaction-arrow" />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan="8">
+                    <div className="history-no-results">No transactions found</div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
 
+        {/* Mobile */}
+        <div className="history-mobile-list">
+          {filteredTransactions.length > 0 ? (
+            filteredTransactions.map((tx) => (
+              <div
+                className="history-mobile-card"
+                key={tx.transactionId}
+                onClick={() =>
+                  navigate(`/transaction/${encodeURIComponent(tx.transactionId)}`)
+                }
+              >
+                <div className="mobile-history-top">
+                  <span className="history-transaction-id">{tx.transactionId}</span>
+                  <ChevronRight size={17} className="transaction-arrow" />
+                </div>
+                <div className="mobile-history-details">
+                  <div>
+                    <span className="mobile-label">Receiver</span>
+                    <span className="history-receiver">{tx.receiver}</span>
+                  </div>
+                  <div>
+                    <span className="mobile-label">Amount</span>
+                    <span className="history-amount">₹{Number(tx.amount || 0).toFixed(2)}</span>
+                  </div>
+                  <div>
+                    <span className="mobile-label">Risk Score</span>
+                    <RiskScoreBadge score={tx.riskScore} />
+                  </div>
+                  <div>
+                    <span className="mobile-label">Status</span>
+                    <PaymentStatusBadge status={tx.status} />
+                  </div>
+                  <div>
+                    <span className="mobile-label">Integrity</span>
+                    <IntegrityBadge status={tx.integrityStatus} />
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="history-mobile-no-results">No transactions found</div>
+          )}
+        </div>
       </div>
-
     </div>
   );
 }
