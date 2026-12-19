@@ -1,4 +1,4 @@
-# 🔐 SentinelPay – PayGuard AI
+# PayGuard AI
 ### AI-Powered Financial Transaction Fraud Detection, Prevention and Integrity Verification Platform
 
 <p align="center">
